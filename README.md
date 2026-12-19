@@ -1,4 +1,4 @@
-# 余韵 · 综合工具箱 v3.0.0-beta.5
+# 余韵 · 综合工具箱 v3.0.0-beta.6
 
 适配目标：SillyTavern 1.19.0。安装扩展时粘贴：
 https://github.com/taoqiqi111/ST-After-Theater-
@@ -46,3 +46,6 @@ https://github.com/taoqiqi111/ST-After-Theater-
 
 ## v3.0.0-beta.5
 浅蓝主题进一步降低饱和度并提高明度，主按钮改用浅蓝底深色字。工作台与悬浮窗适配 visualViewport，支持横竖屏、软键盘、窄窗口及动态按钮列数；长结果可滚动。仅 UI 调整，未实机测试。
+
+## v3.0.0-beta.6
+悬浮球使用线条魔法棒图标，增加原生魔法棒菜单入口与悬浮球收纳。独立 API 模式允许主线与小剧场同时请求，手动生成锁定目标楼层，主线停止不取消独立小剧场。酒馆当前 API 仍使用原生 quiet generation，无法保证并行；需要并行请配置独立 API。未实机测试。
