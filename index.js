@@ -9,7 +9,7 @@ import { applyAnchorInsertions } from './lib/anchor-insertion.js';
 import { createWorkspace, TASKS, snapshotHistory, sameHistory } from './lib/workspace.js';
 const ID='stAfterTheaterUnified', STORE='stAfterTheater.v2';
 const modes={inner:'以角色第一人称写出未说出口的内心独白。',backstage:'从幕后视角演绎轻松花絮。',parallel:'创作与主线独立的假设分支。',comment:'以角色口吻评论本楼情节。',component:'按照组件任务指令生成所需组件。'};
-const defaults={enabled:true,auto:false,mode:'inner',provider:'host',url:'',key:'',model:'',stream:true,uiTheme:'tavern',retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:600,temperature:0.8,history:6,bodyTag:'content',exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
+const defaults={enabled:true,auto:false,mode:'inner',provider:'host',url:'',key:'',model:'',stream:true,uiTheme:'light',retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:600,temperature:0.8,history:6,bodyTag:'content',exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
 let active=true,busy=false,observer,frame=0,pending=null,timer=0,controller=null,preview='',runningKey='',undo=null,events=[],lastPrompt='',session=0;
 const ctx=()=>window.SillyTavern?.getContext?.();
 const conf=()=>{const c=ctx();if(!c?.extensionSettings)return {...defaults};const s=c.extensionSettings[ID]??={};for(const [k,v] of Object.entries(defaults))if(s[k]===undefined)s[k]=structuredClone(v);return s;};

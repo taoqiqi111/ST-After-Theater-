@@ -228,3 +228,22 @@
 #at-unified-settings.at-ui .inline-drawer-content{padding:8px!important}#at-unified-settings .at-settings-group{margin:8px 0!important}#at-unified-settings .at-settings-group>.at-field{padding:7px 10px;margin:0!important}#at-unified-settings .at-settings-group>button{margin:5px 8px!important}#at-unified-settings .at-settings-group>textarea{width:calc(100% - 16px)!important;margin:8px!important}
 .at-ui:is(.at-import-dialog,.at-log){background:var(--esg-bg-main)!important;color:var(--esg-text-main)!important;border:1px solid var(--esg-border)!important;border-radius:12px!important}.at-ui :is(.at-import-head,.at-import-footer,.at-import-picker,.at-import-selected,.at-import-preview){background:var(--esg-bg-card)!important;color:var(--esg-text-main)!important;border-color:var(--esg-border)!important}
 @media(max-width:520px){.at-ws-shell{width:calc(100vw - 20px);height:calc(100dvh - 24px)}.at-ws-head,.at-ws-body{padding:10px 12px!important}.at-ws-footer{padding:8px 10px}.at-ws-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.at-ui .at-floating-header strong{flex-basis:100%}}
+
+/* Mist blue edition — scoped to YuYun only. */
+.at-theme-light{--esg-bg-main:#edf2f6;--esg-bg-card:#fbfaf7;--esg-bg-secondary:#e5edf5;--esg-bg-input:#fffdf9;--esg-bg-hover:#d8e5f0;--esg-text-main:#293d50;--esg-text-muted:#596f83;--esg-border:#cedbe5;--esg-primary:#496f94;--esg-running-blue:#376b9d;--esg-checkmark:#fff;--esg-danger:#ac4053;--esg-shadow:0 5px 20px #34536e12;--at-accent:#496f94;--at-accent-soft:#e1ebf4;--at-header-end:#f7f3eb;--at-result-bg:#f2f6fa;--at-primary-ink:#fff}
+.at-theme-dark{--esg-bg-main:#202d3b;--esg-bg-card:#293847;--esg-bg-secondary:#34475a;--esg-bg-input:#253443;--esg-bg-hover:#40566b;--esg-text-main:#e2eaf2;--esg-text-muted:#afc2d3;--esg-border:#42566a;--esg-primary:#94b7d7;--esg-running-blue:#a8c9ee;--esg-checkmark:#172b3d;--esg-danger:#ff9daa;--esg-shadow:0 5px 20px #101c2b26;--at-accent:#a0c1df;--at-accent-soft:#354b61;--at-header-end:#393b48;--at-result-bg:#233342;--at-primary-ink:#172b3d}
+.at-theme-tavern{--at-accent:var(--esg-primary);--at-accent-soft:var(--esg-bg-secondary);--at-header-end:var(--esg-bg-card);--at-result-bg:var(--esg-bg-secondary);--at-primary-ink:var(--esg-text-main)}
+.at-ui :is(.at-ws-head,.at-floating-header,.at-import-head){background:linear-gradient(110deg,var(--at-accent-soft),var(--at-header-end))!important;border-bottom:1px solid var(--esg-border)!important}
+.at-ui :is(.at-ws-head strong,.at-floating-header strong){display:flex;align-items:center;gap:8px;color:var(--esg-text-main)!important;letter-spacing:.025em!important}
+.at-ui :is(.at-ws-head strong,.at-floating-header strong)::before{content:'';display:block;flex:0 0 9px;width:9px;height:9px;background:var(--at-accent);border-radius:3px;transform:rotate(45deg)}
+.at-ui :is(.at-ws-group,.at-settings-group)>summary{background:var(--esg-bg-card)!important;border-inline-start:3px solid var(--at-accent)!important;padding-inline-start:10px!important}
+.at-ui :is(.at-ws-group,.at-settings-group)[open]>summary{background:var(--at-accent-soft)!important}
+.at-ui .at-ws-task:has(input:checked){background:var(--at-accent-soft)!important;color:var(--esg-text-main)!important}
+.at-ui :is(.at-ws-result,.at-result){background:var(--at-result-bg)!important;border:1px solid var(--esg-border)!important}
+.at-ui .at-ws-actions button:first-child,.at-ui .at-actions button:first-child{background:var(--esg-primary)!important;color:var(--at-primary-ink)!important;border-color:transparent!important;font-weight:650}
+.at-ui .at-ws-actions button:first-child:hover,.at-ui .at-actions button:first-child:hover{background:var(--esg-primary)!important;opacity:.9}
+.at-ui button.at-floating-ball{background:linear-gradient(145deg,var(--at-accent-soft),var(--esg-bg-card))!important;color:var(--esg-text-main)!important;border:1px solid var(--at-accent)!important}
+.at-ui :is(.at-ws-footer,.at-actions){background:var(--esg-bg-card)!important}
+.at-ui :is(input:not([type=checkbox]):not([type=radio]),select,textarea):focus-visible{outline:2px solid var(--at-accent)!important;outline-offset:1px}
+.at-ui .at-import-confirm{background:var(--esg-primary)!important;color:var(--at-primary-ink)!important}
+@media(prefers-reduced-motion:no-preference){.at-ui button.at-btn{transition:background-color .14s ease,border-color .14s ease,opacity .14s ease}}
