@@ -262,3 +262,12 @@
 @media(max-height:420px){.at-ws-head,.at-ws-body{padding:7px 10px!important}.at-ws-footer{padding:5px 8px!important;max-height:48%}.at-ws-status{margin:3px 0!important}.at-ui .at-ws-actions button{min-height:28px!important}.at-ws-shell{border-radius:9px!important}}
 
 #at-floating-root.at-ui>.at-floating-ball[hidden]{display:none!important}#at-floating-root.at-ui>.at-floating-ball{position:absolute;display:grid!important;place-items:center;padding:0!important;color:#7296b5!important;overflow:visible!important}#at-floating-root.at-ui>.at-floating-ball svg{width:23px;height:23px;pointer-events:none}.at-ball-dot{display:none;position:absolute;top:2px;right:2px;width:7px;height:7px;border-radius:50%;background:#83a9c9;border:1px solid var(--esg-bg-card);pointer-events:none}.at-busy .at-ball-dot{display:block}.at-wand-mark{display:inline-grid;place-items:center;width:24px;color:inherit}.at-wand-mark svg{width:19px;height:19px}#at-wand-entry{cursor:pointer}#at-wand-entry:focus-visible{outline:2px solid #a4c4de;outline-offset:-2px}
+
+/* Edge-docked ball: expose half of the circle, retain a readable mark and hit target. */
+#at-floating-root.at-ui>.at-floating-ball{min-width:44px!important;width:44px!important;min-height:44px!important;height:44px!important;transition:left .18s ease,top .18s ease,background-color .14s ease!important}
+#at-floating-root.at-half-docked[data-dock-side="left"]>.at-floating-ball svg{transform:translateX(10px) scale(.68)}
+#at-floating-root.at-half-docked[data-dock-side="right"]>.at-floating-ball svg{transform:translateX(-10px) scale(.68)}
+#at-floating-root.at-half-docked[data-dock-side="right"]>.at-floating-ball .at-ball-dot{left:5px;right:auto}
+#at-floating-root.at-half-docked>.at-floating-ball:focus-visible{outline-offset:-3px!important}
+#at-floating-root.at-dragging>.at-floating-ball{transition:none!important}
+@media(prefers-reduced-motion:reduce){#at-floating-root.at-ui>.at-floating-ball{transition:none!important}}

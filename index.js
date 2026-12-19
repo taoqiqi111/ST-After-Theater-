@@ -9,7 +9,7 @@ import { applyAnchorInsertions } from './lib/anchor-insertion.js';
 import { createWorkspace, TASKS, snapshotHistory, sameHistory } from './lib/workspace.js';
 const ID='stAfterTheaterUnified', STORE='stAfterTheater.v2';
 const modes={inner:'以角色第一人称写出未说出口的内心独白。',backstage:'从幕后视角演绎轻松花絮。',parallel:'创作与主线独立的假设分支。',comment:'以角色口吻评论本楼情节。',component:'按照组件任务指令生成所需组件。'};
-const defaults={enabled:true,auto:false,mode:'inner',provider:'host',url:'',key:'',model:'',stream:true,uiTheme:'light',ballVisible:true,retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:600,temperature:0.8,history:6,bodyTag:'content',exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
+const defaults={enabled:true,auto:false,mode:'inner',provider:'host',url:'',key:'',model:'',stream:true,uiTheme:'light',ballVisible:true,ballHalfHide:true,retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:600,temperature:0.8,history:6,bodyTag:'content',exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
 let active=true,busy=false,observer,frame=0,pending=null,timer=0,controller=null,preview='',runningKey='',undo=null,events=[],lastPrompt='',session=0;
 const ctx=()=>window.SillyTavern?.getContext?.();
 const conf=()=>{const c=ctx();if(!c?.extensionSettings)return {...defaults};const s=c.extensionSettings[ID]??={};for(const [k,v] of Object.entries(defaults))if(s[k]===undefined)s[k]=structuredClone(v);return s;};
@@ -276,7 +276,7 @@ function cycleUITheme(){const modes=['tavern','light','dark'];conf().uiTheme=mod
 function settingsUI(){
  const host=document.querySelector('#extensions_settings2,#extensions_settings');if(!host||document.getElementById('at-unified-settings'))return;
  const p=el('div','inline-drawer');p.id='at-unified-settings';applyUITheme(p);const h=el('div','inline-drawer-toggle inline-drawer-header');h.append(el('b','','余韵 · 正文后小剧场'),el('div','inline-drawer-icon fa-solid fa-circle-chevron-down down'));const b=el('div','inline-drawer-content');b.style.display='none';
- field(b,'界面主题','uiTheme','select',{tavern:'跟随酒馆',light:'浅色',dark:'深色'}).addEventListener('change',()=>document.querySelectorAll('.at-ui').forEach(applyUITheme));field(b,'显示悬浮球（关闭后从魔法棒进入）','ballVisible','checkbox');field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');field(b,'演绎模式','mode','select',{inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'});
+ field(b,'界面主题','uiTheme','select',{tavern:'跟随酒馆',light:'浅色',dark:'深色'}).addEventListener('change',()=>document.querySelectorAll('.at-ui').forEach(applyUITheme));field(b,'显示悬浮球（关闭后从魔法棒进入）','ballVisible','checkbox');field(b,'悬浮球贴边自动半隐藏','ballHalfHide','checkbox');field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');field(b,'演绎模式','mode','select',{inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'});
  field(b,'连接方式','provider','select',{host:'酒馆当前 API',external:'独立 OpenAI 兼容 API'});field(b,'独立 API 地址（含 /v1）','url');field(b,'API Key（仅保存在酒馆设置）','key','password');field(b,'模型','model');
  const modelList=el('select','text_pole');modelList.hidden=true;modelList.onchange=()=>{conf().model=modelList.value;save();b.querySelector('[data-at-model]')?.setAttribute('value',modelList.value);};
  const modelField=[...b.querySelectorAll('.at-field input')].at(-1);if(modelField)modelField.dataset.atModel='1';
@@ -286,7 +286,7 @@ function settingsUI(){
  b.append(button('导入 JSON / TXT 文件',openImport),el('small','','组件库 JSON：每项包含 id、name、prompt、scope（global/character/preset）、binding。'),library,button('保存组件库',()=>{try{const a=JSON.parse(library.value);if(!Array.isArray(a)||a.some(x=>!x||typeof x.id!=='string'||typeof x.prompt!=='string'))throw Error('组件格式无效');conf().components=a;save();say('success','组件库已保存');}catch(e){say('error',e.message);}}));
  field(b,'当前组件 ID（留空不使用）','componentId');b.append(button('打开综合工作台',()=>workspace.open(latest(ctx()))));
  b.append(button('查看本次提示词',()=>{const dlg=el('dialog','at-log'),pre=el('pre','',lastPrompt||'尚未生成');applyUITheme(dlg);dlg.append(pre,button('关闭',()=>dlg.close()));dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();}),el('small','','默认独立显示、不写入主线。独立 API 会把选定的正文、角色资料及世界书发往你配置的服务。历史结果存于当前浏览器。注入需要手动确认。'));
- const groups=[['基础与界面',['uiTheme','ballVisible','enabled','auto','mode']],['运行设置',['provider','url','key','model','stream','retries','tokens','temperature']],['上下文与资源',['historyVisible','history','bodyTag','exclude','outputExclude','prompt','presetText','worldbooks','componentId']],['注入设置',['anchorPosition','anchorText','normalizeMarker']]];
+ const groups=[['基础与界面',['uiTheme','ballVisible','ballHalfHide','enabled','auto','mode']],['运行设置',['provider','url','key','model','stream','retries','tokens','temperature']],['上下文与资源',['historyVisible','history','bodyTag','exclude','outputExclude','prompt','presetText','worldbooks','componentId']],['注入设置',['anchorPosition','anchorText','normalizeMarker']]];
  const buckets=new Map();for(const [name,keys] of groups){const details=el('details','at-settings-group'),summary=el('summary','',name);details.append(summary);buckets.set(details,keys);}
  const fields=[...b.children];let current=[...buckets.keys()][0];for(const node of fields){const key=node.querySelector('[data-at-setting]')?.dataset.atSetting;const found=[...buckets].find(([,keys])=>keys.includes(key));if(found)current=found[0];current.append(node);}
  b.append(...buckets.keys());p.append(h,b);host.append(p);
@@ -306,7 +306,10 @@ function placeFloating(root,ball,win){
  root.style.setProperty('--at-vw',v.w+'px');root.style.setProperty('--at-vh',v.h+'px');
  const margin=8,bw=ball.offsetWidth||48,bh=ball.offsetHeight||48;
  const span=Math.max(0,v.h-bh-2*margin);
- root.style.setProperty('--at-ball-x',(dock.side==='left'?0:Math.max(0,v.w-bw))+'px');
+ const half=conf().ballHalfHide!==false&&!floatingOpen;
+ root.classList.toggle('at-half-docked',half);root.dataset.dockSide=dock.side;
+ const exposed=Math.ceil(bw/2),x=dock.side==='left'?(half?exposed-bw:0):(half?Math.max(0,v.w-exposed):Math.max(0,v.w-bw));
+ root.style.setProperty('--at-ball-x',x+'px');
  root.style.setProperty('--at-ball-y',(margin+span*dock.ratio)+'px');
 }
 function removeFloating(){
@@ -326,7 +329,7 @@ function toggleBall(){conf().ballVisible=!conf().ballVisible;save();const field=
 function floatingUI(){
  let root=document.getElementById('at-floating-root');if(root)return root;
  root=el('div','at-floating-root');root.id='at-floating-root';applyUITheme(root);
- const ball=button('',()=>{floatingOpen=!floatingOpen;schedule();});ball.classList.add('at-floating-ball');ball.innerHTML=wandIcon+'<span class="at-ball-dot" aria-hidden="true"></span>';ball.setAttribute('aria-label','打开余韵小剧场');ball.setAttribute('aria-controls','at-floating-window');
+ const ball=button('',()=>{floatingOpen=!floatingOpen;placeFloating(root,ball,win);schedule();});ball.classList.add('at-floating-ball');ball.innerHTML=wandIcon+'<span class="at-ball-dot" aria-hidden="true"></span>';ball.setAttribute('aria-label','打开余韵小剧场');ball.setAttribute('aria-controls','at-floating-window');
  const win=el('section','at-floating-window');win.id='at-floating-window';win.setAttribute('role','dialog');win.setAttribute('aria-label','余韵小剧场');
  const head=el('div','at-floating-header');head.append(el('strong','','余韵 · 小剧场'),button('主题',cycleUITheme),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收纳',toggleBall),button('收起',()=>{floatingOpen=false;schedule();}));
  const controls=el('div','at-floating-controls');
@@ -342,7 +345,7 @@ function floatingUI(){
  viewportCleanup=()=>{window.removeEventListener('resize',layout);window.visualViewport?.removeEventListener('resize',layout);window.visualViewport?.removeEventListener('scroll',layout);};
  layout();
  ball.addEventListener('pointerdown',e=>{if(e.button!==0)return;const b=ball.getBoundingClientRect(),v=viewportBox();drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:b.left-v.x,top:b.top-v.y,moved:false};root.classList.add('at-dragging');ball.setPointerCapture(e.pointerId);});
- ball.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>7)drag.moved=true;if(!drag.moved)return;const v=viewportBox();root.style.setProperty('--at-ball-x',Math.max(0,Math.min(v.w-ball.offsetWidth,drag.left+dx))+'px');root.style.setProperty('--at-ball-y',Math.max(8,Math.min(v.h-ball.offsetHeight-8,drag.top+dy))+'px');});
+ ball.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>7)drag.moved=true;if(!drag.moved)return;root.classList.remove('at-half-docked');const v=viewportBox();root.style.setProperty('--at-ball-x',Math.max(0,Math.min(v.w-ball.offsetWidth,drag.left+dx))+'px');root.style.setProperty('--at-ball-y',Math.max(8,Math.min(v.h-ball.offsetHeight-8,drag.top+dy))+'px');});
  const finish=e=>{if(!drag||drag.id!==e.pointerId)return;const moved=drag.moved;drag=null;root.classList.remove('at-dragging');if(moved){suppressUntil=performance.now()+400;const v=viewportBox(),b=ball.getBoundingClientRect();dock={side:b.left+b.width/2-v.x<v.w/2?'left':'right',ratio:Math.max(0,Math.min(1,(b.top-v.y-8)/Math.max(1,v.h-b.height-16)))};try{localStorage.setItem(DOCK_KEY,JSON.stringify(dock));}catch{}}layout();};
  ball.addEventListener('pointerup',finish);ball.addEventListener('pointercancel',finish);ball.addEventListener('lostpointercapture',finish);
  ball.addEventListener('click',e=>{if(performance.now()<suppressUntil){e.stopImmediatePropagation();e.preventDefault();}},true);
@@ -356,7 +359,7 @@ function render(){
  if(!s.enabled||!chatKey(c)){if(existing)removeFloating();return;}
  const root=floatingUI(),ball=root.querySelector('.at-floating-ball'),win=root.querySelector('.at-floating-window');
  ball.setAttribute('aria-expanded',String(floatingOpen));ball.classList.toggle('at-busy',busy);ball.hidden=s.ballVisible===false;ball.title=busy?'余韵 · 生成中':'打开余韵';ball.setAttribute('aria-label',ball.title);
- win.hidden=!floatingOpen;if(!floatingOpen)return;
+ win.hidden=!floatingOpen;if(!root.classList.contains('at-dragging'))placeFloating(root,ball,win);if(!floatingOpen)return;
  const data=read(),floor=win.querySelector('.at-floor-select'),mode=win.querySelector('.at-mode-select'),status=win.querySelector('.at-floating-status'),result=win.querySelector('.at-result'),actions=win.querySelector('.at-actions');
  const eligibleFloors=[];for(let i=c.chat.length-1;i>=0;i--)if(eligible(c.chat[i],s))eligibleFloors.push(i);
  if(!followLatest&&!eligibleFloors.includes(selectedFloor)){followLatest=true;selectedFloor=null;}
