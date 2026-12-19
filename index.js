@@ -92,7 +92,7 @@ async function commitMessage(c,i,m,value){
 }
 async function inject(i,mode){
  const c=ctx(),s=conf(),key=keyOf(c,i),m=c?.chat?.[i],entry=read()[key];
- if(!entry||busy||isGenerating()||latest(c)!==i){say('warning','只能在最新 AI 回复空闲时注入');return;}
+ if(!s.enabled||!entry||busy||isGenerating()||latest(c)!==i){say('warning','只能在最新 AI 回复空闲时注入');return;}
  if(!confirm('将小剧场写入真实聊天回复，可能进入后续主线上下文。继续？'))return;
  const before=m.mes;let after;
  try{
@@ -116,17 +116,18 @@ async function inject(i,mode){
  finally{busy=false;schedule();}
 }
 async function undoInjection(){
- const c=ctx(),u=undo;if(!u||busy||isGenerating()||chatKey(c)!==u.chat||keyOf(c,u.i)!==u.key||c.chat[u.i]?.mes!==u.after){say('warning','正文已变化，不能安全撤销');return;}
+ const c=ctx(),u=undo;if(!conf().enabled||!u||busy||isGenerating()||chatKey(c)!==u.chat||keyOf(c,u.i)!==u.key||c.chat[u.i]?.mes!==u.after){say('warning','正文已变化，不能安全撤销');return;}
  if(!confirm('撤销最近一次小剧场注入？'))return;
  busy=true;schedule();try{await commitMessage(c,u.i,c.chat[u.i],u.before);write(u.key,null);write(u.oldKey,u.entry);undo=null;say('success','已撤销注入');}catch(e){say('error',e.message);}finally{busy=false;schedule();}
 }
+function setPluginEnabled(value){const s=conf();s.enabled=!!value;if(!s.enabled){pending=null;generationTarget=null;clearTimeout(timer);controller?.abort();session++;workspace.close();}save();const input=document.querySelector('[data-at-setting="enabled"]');if(input)input.checked=s.enabled;schedule();}
 function field(parent,label,key,type='text',options={}){
  const s=conf(),wrap=el('label','at-field'),caption=el('span','',label);let input;
  if(type==='select'){input=el('select','text_pole');for(const [v,t] of Object.entries(options)){const o=el('option','',t);o.value=v;input.append(o);}}
  else if(type==='textarea'){input=el('textarea','text_pole');input.rows=3;}
  else{input=el('input','text_pole');input.type=type;}
  if(type==='checkbox')input.checked=!!s[key];else input.value=s[key]??'';
- input.addEventListener('change',()=>{s[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value):input.value;save();schedule();});
+ input.addEventListener('change',()=>{if(key==='enabled'){setPluginEnabled(input.checked);return;}s[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value):input.value;save();schedule();});
  input.dataset.atSetting=key;wrap.append(caption,input);parent.append(wrap);return input;
 }
 
@@ -327,7 +328,7 @@ function ensureWandEntry(){
  const menu=document.getElementById('extensions_menu')||document.getElementById('extensionsMenu');
  if(!menu||document.getElementById('at-wand-entry'))return;
  const node=el('div','list-group-item flex-container flexGap5 interactable');node.id='at-wand-entry';node.tabIndex=0;node.setAttribute('role','button');node.innerHTML='<span class="extensionsMenuExtensionButton at-wand-mark">'+wandIcon+'</span><span>余韵 · 综合工具箱</span>';
- const open=()=>{if(!conf().enabled){say('warning','请先启用余韵');return;}if(window.jQuery)window.jQuery(menu).hide();else menu.style.display='none';closeHistory(false);floatingOpen=true;schedule();};
+ const open=()=>{if(window.jQuery)window.jQuery(menu).hide();else menu.style.display='none';closeHistory(false);floatingOpen=true;schedule();};
  node.addEventListener('click',open);node.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});menu.prepend(node);
 }
 function toggleBall(){conf().ballVisible=!conf().ballVisible;save();const field=document.querySelector('[data-at-setting="ballVisible"]');if(field)field.checked=conf().ballVisible;if(!conf().ballVisible){floatingOpen=false;say('info','已收纳至魔法棒菜单');}schedule();}
@@ -347,7 +348,7 @@ function floatingUI(){
  root=el('div','at-floating-root');root.id='at-floating-root';applyUITheme(root);
  const ball=button('',()=>{if(document.getElementById('at-history-dialog')){closeHistory();return;}floatingOpen=!floatingOpen;placeFloating(root,ball,win);schedule();});ball.classList.add('at-floating-ball');ball.innerHTML=wandIcon+'<span class="at-ball-dot" aria-hidden="true"></span>';ball.setAttribute('aria-label','打开余韵小剧场');ball.setAttribute('aria-controls','at-floating-window');
  const win=el('section','at-floating-window');win.id='at-floating-window';win.setAttribute('role','dialog');win.setAttribute('aria-label','余韵小剧场');
- const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');titleRow.append(el('strong','','余韵 · 小剧场'),button('收起',()=>{floatingOpen=false;schedule();}));tools.append(button('主题',cycleUITheme),button('历史',openHistory),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收纳',toggleBall));head.append(titleRow,tools);
+ const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收起',()=>{floatingOpen=false;schedule();}));tools.append(button('主题',cycleUITheme),button('历史',openHistory),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收纳',toggleBall));head.append(titleRow,tools);
  const controls=el('div','at-floating-controls');
  const floor=el('select','text_pole at-floor-select');floor.setAttribute('aria-label','选择聊天楼层');floor.onchange=()=>{followLatest=floor.value==='latest';selectedFloor=followLatest?null:Number(floor.value);schedule();};
  const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');for(const [v,t] of Object.entries({inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'})){const o=el('option','',t);o.value=v;mode.append(o);}mode.onchange=()=>{conf().mode=mode.value;save();schedule();};
@@ -372,9 +373,9 @@ function render(){
  const c=ctx(),s=conf(),last=latest(c);
  document.querySelectorAll('#chat .at-unified-panel').forEach(n=>n.remove());
  const existing=document.getElementById('at-floating-root');
- if(!s.enabled||!chatKey(c)){if(existing)removeFloating();return;}
+ if(!chatKey(c)){if(existing)removeFloating();return;}
  const root=floatingUI(),ball=root.querySelector('.at-floating-ball'),win=root.querySelector('.at-floating-window');
- ball.setAttribute('aria-expanded',String(floatingOpen));ball.classList.toggle('at-busy',busy);ball.hidden=s.ballVisible===false;ball.title=busy?'余韵 · 生成中':'打开余韵';ball.setAttribute('aria-label',ball.title);
+ const power=win.querySelector('.at-power-toggle');power.textContent=s.enabled?'已开启':'已关闭';power.setAttribute('aria-checked',String(!!s.enabled));power.classList.toggle('at-power-on',!!s.enabled);ball.classList.toggle('at-power-off',!s.enabled);ball.setAttribute('aria-expanded',String(floatingOpen));ball.classList.toggle('at-busy',busy);ball.hidden=s.ballVisible===false;ball.title=!s.enabled?'余韵 · 已关闭':busy?'余韵 · 生成中':'打开余韵';ball.setAttribute('aria-label',ball.title);
  win.hidden=!floatingOpen||!!document.getElementById('at-history-dialog');if(!root.classList.contains('at-dragging'))placeFloating(root,ball,win);if(!floatingOpen)return;
  const data=read(),floor=win.querySelector('.at-floor-select'),mode=win.querySelector('.at-mode-select'),status=win.querySelector('.at-floating-status'),result=win.querySelector('.at-result'),actions=win.querySelector('.at-actions');
  const eligibleFloors=[];for(let i=c.chat.length-1;i>=0;i--)if(eligible(c.chat[i],s))eligibleFloors.push(i);
@@ -386,18 +387,18 @@ function render(){
   floor.replaceChildren(latestOption,...eligibleFloors.map(n=>{const o=el('option','', '第 '+(n+1)+' 楼 · '+(c.chat[n].name||'Char')+(data[keyOf(c,n)]?' · 已生成':''));o.value=String(n);return o;}));
  }
  floor.value=followLatest?'latest':String(selectedFloor);mode.value=s.mode;mode.disabled=busy;
- const statusText=i<0?'未识别到有效正文，请检查正文标签及排除设置':('第 '+(i+1)+' 楼'+(running?' · 生成中':entry?' · 已生成':' · 未生成')+(s.auto?' · 自动生成已开启':' · 自动生成已关闭')+(s.provider==='host'?(i!==last?' · 历史楼层请使用独立 API':' · 酒馆 API 与主线共用生成状态'):' · 独立 API，可继续聊天'));
+ const statusText=!s.enabled?'插件已关闭 · 历史仍可查看':i<0?'未识别到有效正文，请检查正文标签及排除设置':('第 '+(i+1)+' 楼'+(running?' · 生成中':entry?' · 已生成':' · 未生成')+(s.auto?' · 自动生成已开启':' · 自动生成已关闭')+(s.provider==='host'?(i!==last?' · 历史楼层请使用独立 API':' · 酒馆 API 与主线共用生成状态'):' · 独立 API，可继续聊天'));
  if(status.textContent!==statusText)status.textContent=statusText;
  const resultText=running?(preview||'正在生成…'):entry?.text||'点击生成小剧场，结果将在此显示，不占用正文空间。';
  if(result.textContent!==resultText)result.textContent=resultText;
- const sig=JSON.stringify([key,entry?.time,busy,running,i===last,s.provider,undo?.key,isGenerating()]);
+ const sig=JSON.stringify([key,entry?.time,busy,running,i===last,s.provider,undo?.key,isGenerating(),s.enabled]);
  if(actions.dataset.sig===sig)return;actions.dataset.sig=sig;actions.replaceChildren();
- if(i<0){actions.append(button('重新识别正文',()=>{schedule();say('info','请检查正文标签设置；可清空标签或开启全文回退');}));}if(i>=0&&(i===last||s.provider==='external')){const gen=button(entry?'重新生成':'生成小剧场',()=>generate(i));gen.disabled=busy||(s.provider==='host'&&isGenerating());actions.append(gen);}
+ if(i<0){actions.append(button('重新识别正文',()=>{schedule();say('info','请检查正文标签设置；可清空标签或开启全文回退');}));}if(i>=0&&(i===last||s.provider==='external')){const gen=button(entry?'重新生成':'生成小剧场',()=>generate(i));gen.disabled=!s.enabled||busy||(s.provider==='host'&&isGenerating());actions.append(gen);}
  if(busy&&runningKey)actions.append(button('停止小剧场',()=>{controller?.abort();if(s.provider==='host')say('info','酒馆 API 已标记停止保存；主线生成控制仍由酒馆负责');}));
  if(entry){const del=button('删除小剧场',()=>{if(confirm('只删除小剧场，不删除正文？')){write(key,null);schedule();}});del.disabled=busy;actions.append(del);
-  if(i===last)for(const [label,mode] of [['追加到回复','append'],['替换同名标签','replace'],['锚点注入','anchor']]){const btn=button(label,()=>inject(i,mode));btn.disabled=busy||isGenerating();actions.append(btn);}
+  if(i===last)for(const [label,mode] of [['追加到回复','append'],['替换同名标签','replace'],['锚点注入','anchor']]){const btn=button(label,()=>inject(i,mode));btn.disabled=!s.enabled||busy||isGenerating();actions.append(btn);}
  }
- if(undo?.key===key){const btn=button('撤销注入',undoInjection);btn.disabled=busy||isGenerating();actions.append(btn);}
+ if(undo?.key===key){const btn=button('撤销注入',undoInjection);btn.disabled=!s.enabled||busy||isGenerating();actions.append(btn);}
 }
 function schedule(){if(active&&!frame)frame=requestAnimationFrame(render);}
 function queueAuto(i){
@@ -405,7 +406,7 @@ function queueAuto(i){
  pending={chat:chatKey(c),i,until:Date.now()+180000};clearTimeout(timer);timer=setTimeout(runPending,800);
 }
 function received(i,type){const c=ctx();if(['quiet','impersonate'].includes(type)||!plainAssistant(c?.chat?.[Number(i)]))return;generationTarget={chat:chatKey(c),i:Number(i)};queueAuto(Number(i));schedule();}
-function generationStarted(type){if(!['quiet','impersonate'].includes(type))generationTarget={chat:chatKey(ctx()),i:null};schedule();}
+function generationStarted(type){if(conf().enabled&&!['quiet','impersonate'].includes(type))generationTarget={chat:chatKey(ctx()),i:null};schedule();}
 function generationEnded(){const c=ctx(),target=generationTarget;generationTarget=null;if(target&&target.chat===chatKey(c)){const i=target.i??latestAssistant(c);if(i>=0)queueAuto(i);}schedule();}
 function runPending(){const c=ctx(),p=pending;if(!p||!active)return;if(!conf().enabled||!conf().auto||Date.now()>p.until||chatKey(c)!==p.chat||!plainAssistant(c?.chat?.[p.i])){pending=null;return;}if(busy||isGenerating()){timer=setTimeout(runPending,700);return;}if(!eligible(c.chat[p.i])){pending=null;say('warning','未提取到正文，请检查正文标签及排除设置');return;}if(conf().provider==='host'&&latest(c)!==p.i){pending=null;return;}pending=null;generate(p.i,true);}
 function changed(){generationTarget=null;document.getElementById('at-history-dialog')?.remove();workspace.close();selectedFloor=null;followLatest=true;session++;pending=null;undo=null;lastPrompt='';clearTimeout(timer);controller?.abort();schedule();}
