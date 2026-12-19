@@ -9,7 +9,7 @@ import { applyAnchorInsertions } from './lib/anchor-insertion.js';
 import { createWorkspace, TASKS, snapshotHistory, sameHistory } from './lib/workspace.js';
 const ID='stAfterTheaterUnified', STORE='stAfterTheater.v2';
 const modes={inner:'以角色第一人称写出未说出口的内心独白。',backstage:'从幕后视角演绎轻松花絮。',parallel:'创作与主线独立的假设分支。',comment:'以角色口吻评论本楼情节。',component:'按照组件任务指令生成所需组件。'};
-const defaults={enabled:true,auto:false,mode:'inner',provider:'host',url:'',key:'',model:'',stream:true,retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:600,temperature:0.8,history:6,bodyTag:'content',exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
+const defaults={enabled:true,auto:false,mode:'inner',provider:'host',url:'',key:'',model:'',stream:true,uiTheme:'tavern',retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:600,temperature:0.8,history:6,bodyTag:'content',exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
 let active=true,busy=false,observer,frame=0,pending=null,timer=0,controller=null,preview='',runningKey='',undo=null,events=[],lastPrompt='',session=0;
 const ctx=()=>window.SillyTavern?.getContext?.();
 const conf=()=>{const c=ctx();if(!c?.extensionSettings)return {...defaults};const s=c.extensionSettings[ID]??={};for(const [k,v] of Object.entries(defaults))if(s[k]===undefined)s[k]=structuredClone(v);return s;};
@@ -169,7 +169,7 @@ function readImportFile(file){
 }
 function openImport(){
  if(document.getElementById('at-import-dialog'))return;
- const dlg=el('dialog','at-import-dialog');dlg.id='at-import-dialog';
+ const dlg=el('dialog','at-import-dialog');dlg.id='at-import-dialog';applyUITheme(dlg);
  const head=el('div','at-import-head');
  const title=el('div','at-import-title');
  title.append(el('strong','','导入文件'),el('small','','组件库 · 自定义指令 · 预设提示词'));
@@ -244,7 +244,7 @@ function openImport(){
  dlg.showModal();
 }
 const workspace=createWorkspace({el,button,say,ctx,conf,chatKey,project,eligible,latest,isGenerating,
- getBusy:()=>busy,run:runWorkspaceTask,stop:()=>controller?.abort(),getSession:()=>session});
+ theme:applyUITheme,cycleTheme:cycleUITheme,getBusy:()=>busy,run:runWorkspaceTask,stop:()=>controller?.abort(),getSession:()=>session});
 async function runWorkspaceTask(i,task,extra='',batch=null){
  const c=ctx(),s=structuredClone(conf()),m=c?.chat?.[i];
  if(!active||!s.enabled||busy||isGenerating()||!chatKey(c)||!eligible(m,s))throw Error('当前不可生成，请等待主线或其他任务结束');
@@ -270,10 +270,12 @@ async function runWorkspaceTask(i,task,extra='',batch=null){
   return results;
  }finally{clearTimeout(timeout);busy=false;controller=null;schedule();}
 }
+function applyUITheme(node){if(!node)return;node.classList.remove('at-theme-dark','at-theme-light','at-theme-tavern');const mode=conf().uiTheme;node.classList.add('at-theme-'+(['dark','light','tavern'].includes(mode)?mode:'tavern'));node.classList.add('at-ui');}
+function cycleUITheme(){const modes=['tavern','light','dark'];conf().uiTheme=modes[(modes.indexOf(conf().uiTheme)+1)%modes.length];save();document.querySelectorAll('.at-ui').forEach(applyUITheme);const input=document.querySelector('[data-at-setting="uiTheme"]');if(input)input.value=conf().uiTheme;}
 function settingsUI(){
  const host=document.querySelector('#extensions_settings2,#extensions_settings');if(!host||document.getElementById('at-unified-settings'))return;
- const p=el('div','inline-drawer');p.id='at-unified-settings';const h=el('div','inline-drawer-toggle inline-drawer-header');h.append(el('b','','余韵 · 正文后小剧场'),el('div','inline-drawer-icon fa-solid fa-circle-chevron-down down'));const b=el('div','inline-drawer-content');b.style.display='none';
- field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');field(b,'演绎模式','mode','select',{inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'});
+ const p=el('div','inline-drawer');p.id='at-unified-settings';applyUITheme(p);const h=el('div','inline-drawer-toggle inline-drawer-header');h.append(el('b','','余韵 · 正文后小剧场'),el('div','inline-drawer-icon fa-solid fa-circle-chevron-down down'));const b=el('div','inline-drawer-content');b.style.display='none';
+ field(b,'界面主题','uiTheme','select',{tavern:'跟随酒馆',light:'浅色',dark:'深色'}).addEventListener('change',()=>document.querySelectorAll('.at-ui').forEach(applyUITheme));field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');field(b,'演绎模式','mode','select',{inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'});
  field(b,'连接方式','provider','select',{host:'酒馆当前 API',external:'独立 OpenAI 兼容 API'});field(b,'独立 API 地址（含 /v1）','url');field(b,'API Key（仅保存在酒馆设置）','key','password');field(b,'模型','model');
  const modelList=el('select','text_pole');modelList.hidden=true;modelList.onchange=()=>{conf().model=modelList.value;save();b.querySelector('[data-at-model]')?.setAttribute('value',modelList.value);};
  const modelField=[...b.querySelectorAll('.at-field input')].at(-1);if(modelField)modelField.dataset.atModel='1';
@@ -282,8 +284,11 @@ function settingsUI(){
  const library=el('textarea','text_pole at-library-json');library.rows=5;library.value=JSON.stringify(conf().components,null,2);
  b.append(button('导入 JSON / TXT 文件',openImport),el('small','','组件库 JSON：每项包含 id、name、prompt、scope（global/character/preset）、binding。'),library,button('保存组件库',()=>{try{const a=JSON.parse(library.value);if(!Array.isArray(a)||a.some(x=>!x||typeof x.id!=='string'||typeof x.prompt!=='string'))throw Error('组件格式无效');conf().components=a;save();say('success','组件库已保存');}catch(e){say('error',e.message);}}));
  field(b,'当前组件 ID（留空不使用）','componentId');b.append(button('打开综合工作台',()=>workspace.open(latest(ctx()))));
- b.append(button('查看本次提示词',()=>{const dlg=el('dialog','at-log'),pre=el('pre','',lastPrompt||'尚未生成');dlg.append(pre,button('关闭',()=>dlg.close()));dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();}),el('small','','默认独立显示、不写入主线。独立 API 会把选定的正文、角色资料及世界书发往你配置的服务。历史结果存于当前浏览器。注入需要手动确认。'));
- p.append(h,b);host.append(p);
+ b.append(button('查看本次提示词',()=>{const dlg=el('dialog','at-log'),pre=el('pre','',lastPrompt||'尚未生成');applyUITheme(dlg);dlg.append(pre,button('关闭',()=>dlg.close()));dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();}),el('small','','默认独立显示、不写入主线。独立 API 会把选定的正文、角色资料及世界书发往你配置的服务。历史结果存于当前浏览器。注入需要手动确认。'));
+ const groups=[['基础与界面',['uiTheme','enabled','auto','mode']],['运行设置',['provider','url','key','model','stream','retries','tokens','temperature']],['上下文与资源',['historyVisible','history','bodyTag','exclude','outputExclude','prompt','presetText','worldbooks','componentId']],['注入设置',['anchorPosition','anchorText','normalizeMarker']]];
+ const buckets=new Map();for(const [name,keys] of groups){const details=el('details','at-settings-group'),summary=el('summary','',name);details.append(summary);buckets.set(details,keys);}
+ const fields=[...b.children];let current=[...buckets.keys()][0];for(const node of fields){const key=node.querySelector('[data-at-setting]')?.dataset.atSetting;const found=[...buckets].find(([,keys])=>keys.includes(key));if(found)current=found[0];current.append(node);}
+ b.append(...buckets.keys());p.append(h,b);host.append(p);
 }
 let selectedFloor=null, floatingOpen=false, followLatest=true;
 const DOCK_KEY='stAfterTheater.dock.v1';
@@ -310,10 +315,10 @@ function removeFloating(){
 
 function floatingUI(){
  let root=document.getElementById('at-floating-root');if(root)return root;
- root=el('div','at-floating-root');root.id='at-floating-root';
+ root=el('div','at-floating-root');root.id='at-floating-root';applyUITheme(root);
  const ball=button('余韵',()=>{floatingOpen=!floatingOpen;schedule();});ball.classList.add('at-floating-ball');ball.setAttribute('aria-label','打开余韵小剧场');ball.setAttribute('aria-controls','at-floating-window');
  const win=el('section','at-floating-window');win.id='at-floating-window';win.setAttribute('role','dialog');win.setAttribute('aria-label','余韵小剧场');
- const head=el('div','at-floating-header');head.append(el('strong','','余韵 · 小剧场'),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收起',()=>{floatingOpen=false;schedule();}));
+ const head=el('div','at-floating-header');head.append(el('strong','','余韵 · 小剧场'),button('主题',cycleUITheme),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收起',()=>{floatingOpen=false;schedule();}));
  const controls=el('div','at-floating-controls');
  const floor=el('select','text_pole at-floor-select');floor.setAttribute('aria-label','选择聊天楼层');floor.onchange=()=>{followLatest=floor.value==='latest';selectedFloor=followLatest?null:Number(floor.value);schedule();};
  const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');for(const [v,t] of Object.entries({inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'})){const o=el('option','',t);o.value=v;mode.append(o);}mode.onchange=()=>{conf().mode=mode.value;save();schedule();};
