@@ -151,3 +151,5 @@
  #at-import-dialog .at-import-head,#at-import-dialog .at-import-footer {padding-inline:11px;}
  #at-import-dialog .at-import-body {padding:10px 11px;gap:8px;}
 }
+
+.at-workspace{width:min(94vw,680px);max-height:85dvh;overflow:auto;box-sizing:border-box;color:var(--SmartThemeBodyColor);background:var(--SmartThemeBlurTintColor,#222);border:1px solid var(--SmartThemeBorderColor,#888);border-radius:12px;padding:12px}.at-workspace::backdrop{background:#0006}.at-ws-head,.at-ws-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.at-ws-head strong{flex:1}.at-ws-group{margin:6px 0;padding:8px;border:1px solid var(--SmartThemeBorderColor,#888);border-radius:8px}.at-ws-task{display:flex;align-items:center;gap:8px;padding:5px}.at-ws-result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto}.at-workspace textarea,.at-workspace select{width:100%;box-sizing:border-box}.at-ws-status{margin:8px 0}
