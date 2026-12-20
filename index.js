@@ -4,6 +4,7 @@ import { readOpenAiStream } from './lib/stream-utils.js';
 import { stripConfiguredBlocks } from './lib/tag-rules.js';
 import { injectStatusbarText, normalizeStatusPlaceholder } from './lib/inject-utils.js';
 
+import { createDiagnostics, explainError } from './lib/diagnostics.js';
 import { withApiRetries } from './lib/api-retry.js';
 import { applyAnchorInsertions } from './lib/anchor-insertion.js';
 import { createWorkspace, TASKS, snapshotHistory, sameHistory } from './lib/workspace.js';
@@ -14,7 +15,9 @@ let generationTarget=null,active=true,busy=false,observer,frame=0,pending=null,t
 const ctx=()=>window.SillyTavern?.getContext?.();
 const conf=()=>{const c=ctx();if(!c?.extensionSettings)return {...defaults};const s=c.extensionSettings[ID]??={};for(const [k,v] of Object.entries(defaults))if(s[k]===undefined)s[k]=structuredClone(v);return s;};
 const save=()=>ctx()?.saveSettingsDebounced?.();
-const say=(type,msg)=>window.toastr?.[type]?.(msg, '余韵小剧场',{escapeHtml:true});
+const diagnostics=createDiagnostics({secret:()=>conf().key,url:()=>conf().url});
+const log=(level,stage,message)=>diagnostics.add(level,stage,message);
+const say=(type,msg)=>{log(type==='error'?'error':type==='warning'?'warn':'info','提示',type==='success'?'操作成功':explainError(msg));window.toastr?.[type]?.(diagnostics.clean(msg), '余韵小剧场',{escapeHtml:true});};
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function button(text,fn){const n=el('button','menu_button at-btn',text);n.type='button';n.addEventListener('click',e=>{e.stopPropagation();fn(e);});return n;}
 function read(){try{const d=JSON.parse(localStorage.getItem(STORE)||'{}');return d&&typeof d==='object'&&!Array.isArray(d)?d:{};}catch{return {};}}
@@ -48,7 +51,8 @@ async function buildMessages(c,i,s){
 function endpoint(s,models=false){const raw=models?normalizeModelsUrl(s.url):normalizeChatCompletionsUrl(s.url);if(!raw)throw Error('请填写独立 API 地址');const u=new URL(raw);if(u.username||u.password||!['https:','http:'].includes(u.protocol))throw Error('API 地址无效');if(u.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname)&&!s.allowHttp)throw Error('HTTP 接口不加密，请在运行设置中确认允许 HTTP 后连接');return u.href;}
 function headers(s){return {'Content-Type':'application/json',...(s.key?{Authorization:'Bearer '+s.key}:{})};}
 async function requestExternal(s,messages,signal,onDelta){
- return withApiRetries(async ({attempt})=>{if(attempt)onDelta('');return requestExternalOnce(s,messages,signal,onDelta);},{maxRetries:s.retries,signal,onRetry:({retryNumber})=>say('warning','独立 API 正在重试 '+retryNumber)});
+ log('info','API','独立请求 · '+(s.apiTransport==='direct'?'浏览器直连':'酒馆后端转发')+' · '+messages.length+' 条消息 · '+(s.stream?'流式':'非流式'));
+ return withApiRetries(async ({attempt})=>{if(attempt)onDelta('');log('info','API','请求尝试 '+(attempt+1));return requestExternalOnce(s,messages,signal,onDelta);},{maxRetries:s.retries,signal,onRetry:({retryNumber,delayMs,error,classification})=>{log('warn','重试','第 '+retryNumber+' 次，等待 '+delayMs+'ms · '+classification.reason+' · '+explainError(error));say('warning','独立 API 正在重试 '+retryNumber);}});
 }
 function nativeApiBody(s){const u=new URL(endpoint(s,true));u.pathname=u.pathname.replace(/\/models\/?$/,'');return {chat_completion_source:'openai',reverse_proxy:u.href.replace(/\/$/,''),proxy_password:s.key||''};}
 async function nativeApiFetch(s,action,body,signal){const headers=ctx()?.getRequestHeaders?.();if(!headers)throw Error('当前酒馆未提供原生请求头');return fetch('/api/backends/chat-completions/'+action,{method:'POST',headers,credentials:'same-origin',signal,body:JSON.stringify({...body,...nativeApiBody(s)})});}
@@ -56,21 +60,23 @@ async function requestExternalOnce(s,messages,signal,onDelta){
  if(!s.model.trim())throw Error('请填写模型名称');
  const body={model:s.model,messages,stream:!!s.stream,max_tokens:Math.max(64,Math.min(8192,Number(s.tokens)||600)),temperature:Math.max(0,Math.min(2,Number(s.temperature)||0))};
  const response=s.apiTransport==='direct'?await fetch(endpoint(s),{method:'POST',headers:headers(s),credentials:'omit',redirect:'error',signal,body:JSON.stringify(body)}):await nativeApiFetch(s,'generate',body,signal);
- if(!response.ok)throw Object.assign(Error('独立 API 请求失败 HTTP '+response.status),{status:response.status,response});
+ log(response.ok?'info':'error','API','HTTP '+response.status);
+ if(!response.ok){let hint='';try{const raw=await response.clone().text();const data=JSON.parse(raw);hint=explainError(data.error||data);}catch{}throw Object.assign(Error('独立 API 请求失败 HTTP '+response.status+(hint?' · '+hint:'')),{status:response.status,response});}
  if(s.stream&&response.headers.get('content-type')?.includes('text/event-stream'))return readOpenAiStream(response,(_,text)=>onDelta(text));
- const data=await response.json();if(data?.error)throw Error(typeof data.error==='string'?data.error:data.error.message||'API 返回错误');return data?.choices?.[0]?.message?.content||data?.choices?.[0]?.text||'';
+ const data=await response.json();if(data?.error)throw Error('API 返回错误：'+explainError(data.error));return data?.choices?.[0]?.message?.content||data?.choices?.[0]?.text||'';
 }
 async function generate(i,automatic=false){
  const c=ctx(),s=structuredClone(conf()),m=c?.chat?.[i];
- if(!active||!s.enabled||busy||(s.provider==='host'&&isGenerating())||!chatKey(c)||!eligible(m,s)||(s.provider==='host'&&latest(c)!==i)){if(!automatic)say('warning','请等待主线生成结束；酒馆 API 仅支持最新楼层，独立 API 可生成历史楼层');return;}
+ const reason=!active||!s.enabled?'插件未启用':busy?'已有余韵任务运行':s.provider==='host'&&isGenerating()?'主线正在生成':!chatKey(c)?'未识别聊天':!eligible(m,s)?'正文提取为空或标签无效':s.provider==='host'&&latest(c)!==i?'原生 API 不支持历史楼层':null;if(reason){log('warn','生成拦截',reason);if(!automatic)say('warning',reason);return;}
+ log('info','生成',(automatic?'自动':'手动')+' · 第 '+(i+1)+' 楼 · '+(s.provider==='host'?'酒馆原生 API':'独立 API'));
  const snap={chat:chatKey(c),key:keyOf(c,i),i,session};
- if(automatic&&read()[snap.key])return;
+ if(automatic&&read()[snap.key]){log('info','自动生成','已有结果，跳过重复任务');return;}
  if(!automatic){selectedFloor=i;followLatest=false;}
  busy=true;runningKey=snap.key;preview='';pending=null;controller=new AbortController();const signal=controller.signal;schedule();
  const timeout=setTimeout(()=>{controller?.abort();say('warning','小剧场请求超时，结果不会保存');},180000);
  try{
-  const messages=await buildMessages(c,i,s);
-  if(!isCurrent(snap)||signal.aborted)return;
+  const messages=await buildMessages(c,i,s);log('info','正文识别','已提取正文 '+project(m.mes,s).length+' 字符，组装 '+messages.length+' 条消息');
+  if(!isCurrent(snap)||signal.aborted){log('warn','生成','上下文改变或已取消');return;}
   lastPrompt=JSON.stringify(messages,null,2);
   let out;
   if(s.provider==='external')out=await requestExternal(s,messages,signal,text=>{if(!signal.aborted){preview=text.slice(0,50000);schedule();}});
@@ -80,8 +86,8 @@ async function generate(i,automatic=false){
   if(!text)throw Error('模型未返回有效内容');
   const prior=read()[snap.key];const versions=prior?[{text:prior.text,time:prior.time,mode:prior.mode},...(prior.versions||[])].slice(0,30):[];
   if(write(snap.key,{text:text.slice(0,100000),time:Date.now(),mode:s.mode,versions}))say('success','小剧场已生成');
- }catch(e){if(!signal.aborted)say('error',String(e.message||e));}
- finally{clearTimeout(timeout);busy=false;runningKey='';preview='';controller=null;schedule();}
+ }catch(e){log(signal.aborted?'warn':'error','生成失败',signal.aborted?'请求已取消':explainError(e));if(!signal.aborted)say('error',diagnostics.clean(e.message||e));}
+ finally{log('info','生成','任务结束');clearTimeout(timeout);busy=false;runningKey='';preview='';controller=null;schedule();}
 }
 function snapshotMessage(m){return {mes:m.mes,swipeId:m.swipe_id,swipe:Array.isArray(m.swipes)?m.swipes[m.swipe_id]:undefined};}
 async function commitMessage(c,i,m,value){
@@ -275,7 +281,7 @@ async function runWorkspaceTask(i,task,extra='',batch=null){
    workspace.add(snap.chat,record);results.push(record);
   }
   return results;
- }finally{clearTimeout(timeout);busy=false;controller=null;schedule();}
+ }catch(e){log('error','工作台',explainError(e));throw e;}finally{clearTimeout(timeout);busy=false;controller=null;schedule();}
 }
 function applyUITheme(node){if(!node)return;node.classList.remove('at-theme-dark','at-theme-light','at-theme-tavern');const mode=conf().uiTheme;node.classList.add('at-theme-'+(['dark','light','tavern'].includes(mode)?mode:'tavern'));node.classList.add('at-ui');}
 function cycleUITheme(){const modes=['tavern','light','dark'];conf().uiTheme=modes[(modes.indexOf(conf().uiTheme)+1)%modes.length];save();document.querySelectorAll('.at-ui').forEach(applyUITheme);const input=document.querySelector('[data-at-setting="uiTheme"]');if(input)input.value=conf().uiTheme;}
@@ -291,7 +297,7 @@ function settingsUI(){
  const library=el('textarea','text_pole at-library-json');library.rows=5;library.value=JSON.stringify(conf().components,null,2);
  b.append(button('导入 JSON / TXT 文件',openImport),el('small','','组件库 JSON：每项包含 id、name、prompt、scope（global/character/preset）、binding。'),library,button('保存组件库',()=>{try{const a=JSON.parse(library.value);if(!Array.isArray(a)||a.some(x=>!x||typeof x.id!=='string'||typeof x.prompt!=='string'))throw Error('组件格式无效');conf().components=a;save();say('success','组件库已保存');}catch(e){say('error',e.message);}}));
  field(b,'当前组件 ID（留空不使用）','componentId');b.append(button('打开综合工作台',()=>workspace.open(latest(ctx()))));
- b.append(button('查看本次提示词',()=>{const dlg=el('dialog','at-log'),pre=el('pre','',lastPrompt||'尚未生成');applyUITheme(dlg);dlg.append(pre,button('关闭',()=>dlg.close()));dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();}),el('small','','默认独立显示、不写入主线。独立 API 会把选定的正文、角色资料及世界书发往你配置的服务。历史结果存于当前浏览器。注入需要手动确认。'));
+ b.append(button('后台日志',openDiagnostics));b.append(button('查看本次提示词',()=>{const dlg=el('dialog','at-log'),pre=el('pre','',lastPrompt||'尚未生成');applyUITheme(dlg);dlg.append(pre,button('关闭',()=>dlg.close()));dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();}),el('small','','默认独立显示、不写入主线。独立 API 会把选定的正文、角色资料及世界书发往你配置的服务。历史结果存于当前浏览器。注入需要手动确认。'));
  const groups=[['基础与界面',['uiTheme','ballVisible','ballHalfHide','enabled','auto','mode']],['运行设置',['provider','apiTransport','allowHttp','url','key','model','stream','retries','tokens','temperature']],['上下文与资源',['historyVisible','history','bodyTag','bodyFallback','exclude','outputExclude','prompt','presetText','worldbooks','componentId']],['注入设置',['anchorPosition','anchorText','normalizeMarker']]];
  const buckets=new Map();for(const [name,keys] of groups){const details=el('details','at-settings-group'),summary=el('summary','',name);details.append(summary);buckets.set(details,keys);}
  const fields=[...b.children];let current=[...buckets.keys()][0];for(const node of fields){const key=node.querySelector('[data-at-setting]')?.dataset.atSetting;const found=[...buckets].find(([,keys])=>keys.includes(key));if(found)current=found[0];current.append(node);}
@@ -333,6 +339,10 @@ function ensureWandEntry(){
 }
 function toggleBall(){conf().ballVisible=!conf().ballVisible;save();const field=document.querySelector('[data-at-setting="ballVisible"]');if(field)field.checked=conf().ballVisible;if(!conf().ballVisible){floatingOpen=false;say('info','已收纳至魔法棒菜单');}schedule();}
 function closeHistory(restore=true){const dlg=document.getElementById('at-history-dialog');if(!dlg)return;dlg.remove();if(restore){floatingOpen=true;schedule();}}
+function openDiagnostics(){
+ const old=document.getElementById('at-diagnostics-dialog');if(old){old.close();return;}
+ const dlg=el('dialog','at-diagnostics');dlg.id='at-diagnostics-dialog';applyUITheme(dlg);const head=el('header','at-ws-head');head.append(el('strong','','后台日志'),button('关闭',()=>dlg.close()));const toolbar=el('div','at-diag-tools'),filter=el('select','text_pole');for(const [v,t] of [['all','全部日志'],['error','仅错误'],['warn','警告与错误']]){const o=el('option','',t);o.value=v;filter.append(o);}const list=el('div','at-diag-list');list.setAttribute('role','log');list.tabIndex=0;function renderLogs(){const rows=diagnostics.rows().filter(x=>filter.value==='all'||x.level==='error'||filter.value==='warn'&&x.level==='warn');list.replaceChildren(...rows.slice().reverse().map(x=>{const item=el('div','at-diag-row at-diag-'+x.level);item.append(el('small','',new Date(x.time).toLocaleTimeString()+' · '+x.stage),el('div','',x.message));return item;}));if(!rows.length)list.append(el('small','','暂无日志'));}filter.onchange=renderLogs;toolbar.append(filter,button('复制日志',async()=>{try{await navigator.clipboard.writeText(diagnostics.rows().map(x=>new Date(x.time).toISOString()+' ['+x.level+'] '+x.stage+' '+x.message).join('\u005cn'));say('success','日志已复制');}catch{say('warning','复制失败，请长按文本复制');}}),button('清空',()=>{if(confirm('清空后台日志？')){diagnostics.clear();renderLogs();}}));dlg.append(head,toolbar,list);document.body.append(dlg);const unsubscribe=diagnostics.subscribe(renderLogs);dlg.addEventListener('close',()=>{unsubscribe();dlg.remove();},{once:true});renderLogs();dlg.showModal();
+}
 function openHistory(){
  const existing=document.getElementById('at-history-dialog');if(existing){closeHistory();return;}
  const c=ctx(),chat=chatKey(c);if(!chat)return;
@@ -348,7 +358,7 @@ function floatingUI(){
  root=el('div','at-floating-root');root.id='at-floating-root';applyUITheme(root);
  const ball=button('',()=>{if(document.getElementById('at-history-dialog')){closeHistory();return;}floatingOpen=!floatingOpen;placeFloating(root,ball,win);schedule();});ball.classList.add('at-floating-ball');ball.innerHTML=wandIcon+'<span class="at-ball-dot" aria-hidden="true"></span>';ball.setAttribute('aria-label','打开余韵小剧场');ball.setAttribute('aria-controls','at-floating-window');
  const win=el('section','at-floating-window');win.id='at-floating-window';win.setAttribute('role','dialog');win.setAttribute('aria-label','余韵小剧场');
- const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收起',()=>{floatingOpen=false;schedule();}));tools.append(button('主题',cycleUITheme),button('历史',openHistory),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收纳',toggleBall));head.append(titleRow,tools);
+ const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收起',()=>{floatingOpen=false;schedule();}));tools.append(button('主题',cycleUITheme),button('历史',openHistory),button('日志',openDiagnostics),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收纳',toggleBall));head.append(titleRow,tools);
  const controls=el('div','at-floating-controls');
  const floor=el('select','text_pole at-floor-select');floor.setAttribute('aria-label','选择聊天楼层');floor.onchange=()=>{followLatest=floor.value==='latest';selectedFloor=followLatest?null:Number(floor.value);schedule();};
  const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');for(const [v,t] of Object.entries({inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'})){const o=el('option','',t);o.value=v;mode.append(o);}mode.onchange=()=>{conf().mode=mode.value;save();schedule();};
@@ -402,16 +412,17 @@ function render(){
 }
 function schedule(){if(active&&!frame)frame=requestAnimationFrame(render);}
 function queueAuto(i){
- const c=ctx();if(!active||!conf().enabled||!conf().auto||!chatKey(c)||!plainAssistant(c?.chat?.[i]))return;
+ const c=ctx();if(!active||!conf().enabled||!conf().auto||!chatKey(c)||!plainAssistant(c?.chat?.[i])){log('info','自动生成','未入队：'+(!conf().enabled?'插件关闭':!conf().auto?'自动生成关闭':'无有效 AI 楼层或聊天'));return;}
+ log('info','自动生成','第 '+(i+1)+' 楼已入队');
  pending={chat:chatKey(c),i,until:Date.now()+180000};clearTimeout(timer);timer=setTimeout(runPending,800);
 }
-function received(i,type){const c=ctx();if(['quiet','impersonate'].includes(type)||!plainAssistant(c?.chat?.[Number(i)]))return;generationTarget={chat:chatKey(c),i:Number(i)};queueAuto(Number(i));schedule();}
+function received(i,type){log('info','事件','收到消息接收事件');const c=ctx();if(['quiet','impersonate'].includes(type)||!plainAssistant(c?.chat?.[Number(i)]))return;generationTarget={chat:chatKey(c),i:Number(i)};queueAuto(Number(i));schedule();}
 function generationStarted(type){if(conf().enabled&&!['quiet','impersonate'].includes(type))generationTarget={chat:chatKey(ctx()),i:null};schedule();}
-function generationEnded(){const c=ctx(),target=generationTarget;generationTarget=null;if(target&&target.chat===chatKey(c)){const i=target.i??latestAssistant(c);if(i>=0)queueAuto(i);}schedule();}
-function runPending(){const c=ctx(),p=pending;if(!p||!active)return;if(!conf().enabled||!conf().auto||Date.now()>p.until||chatKey(c)!==p.chat||!plainAssistant(c?.chat?.[p.i])){pending=null;return;}if(busy||isGenerating()){timer=setTimeout(runPending,700);return;}if(!eligible(c.chat[p.i])){pending=null;say('warning','未提取到正文，请检查正文标签及排除设置');return;}if(conf().provider==='host'&&latest(c)!==p.i){pending=null;return;}pending=null;generate(p.i,true);}
+function generationEnded(){log('info','事件','收到生成结束事件');const c=ctx(),target=generationTarget;generationTarget=null;if(target&&target.chat===chatKey(c)){const i=target.i??latestAssistant(c);if(i>=0)queueAuto(i);}schedule();}
+function runPending(){const c=ctx(),p=pending;if(!p||!active)return;if(!conf().enabled||!conf().auto||Date.now()>p.until||chatKey(c)!==p.chat||!plainAssistant(c?.chat?.[p.i])){pending=null;return;}if(busy||isGenerating()){if(!p.waitLogged){p.waitLogged=true;log('info','自动生成','等待 '+(busy?'余韵任务':'主线生成')+' 结束');}timer=setTimeout(runPending,700);return;}if(!eligible(c.chat[p.i])){pending=null;say('warning','未提取到正文，请检查正文标签及排除设置');return;}if(conf().provider==='host'&&latest(c)!==p.i){pending=null;return;}pending=null;generate(p.i,true);}
 function changed(){generationTarget=null;document.getElementById('at-history-dialog')?.remove();workspace.close();selectedFloor=null;followLatest=true;session++;pending=null;undo=null;lastPrompt='';clearTimeout(timer);controller?.abort();schedule();}
-function stopped(){generationTarget=null;pending=null;clearTimeout(timer);schedule();}
+function stopped(){log('info','事件','收到主线停止事件');generationTarget=null;pending=null;clearTimeout(timer);schedule();}
 function start(){if(observer)return;const c=ctx();if(!c?.eventSource)return;active=true;observer=new MutationObserver(schedule);const root=document.getElementById('chat');if(root)observer.observe(root,{childList:true,subtree:true,characterData:true});function on(name,fn){const type=c.eventTypes[name];if(type){c.eventSource.on(type,fn);events.push([c.eventSource,type,fn]);}}on('MESSAGE_RECEIVED',received);on('CHAT_CHANGED',changed);on('GENERATION_STOPPED',stopped);on('GENERATION_STARTED',generationStarted);on('GENERATION_ENDED',generationEnded);for(const n of ['MESSAGE_SWIPED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_UPDATED','MORE_MESSAGES_LOADED'])on(n,schedule);schedule();}
-export function onDisable(){document.getElementById('at-history-dialog')?.remove();document.getElementById('at-wand-entry')?.remove();workspace.close();removeFloating();active=false;session++;pending=null;controller?.abort();clearTimeout(timer);if(frame)cancelAnimationFrame(frame);frame=0;observer?.disconnect();observer=null;for(const [source,type,fn] of events)source.removeListener(type,fn);events=[];document.querySelectorAll('.at-unified-panel,#at-unified-settings,#at-floating-root,#at-import-dialog').forEach(x=>x.remove());}
+export function onDisable(){document.getElementById('at-diagnostics-dialog')?.close();document.getElementById('at-history-dialog')?.remove();document.getElementById('at-wand-entry')?.remove();workspace.close();removeFloating();active=false;session++;pending=null;controller?.abort();clearTimeout(timer);if(frame)cancelAnimationFrame(frame);frame=0;observer?.disconnect();observer=null;for(const [source,type,fn] of events)source.removeListener(type,fn);events=[];document.querySelectorAll('.at-unified-panel,#at-unified-settings,#at-floating-root,#at-import-dialog').forEach(x=>x.remove());}
 export function onEnable(){start();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
