@@ -1,6 +1,6 @@
 import { isGenerating } from '/script.js';
 import { normalizeChatCompletionsUrl, normalizeModelsUrl, extractModelIds } from './lib/api-utils.js';
-import { readOpenAiStream } from './lib/stream-utils.js';
+import { readOpenAiStream, extractStreamDelta } from './lib/stream-utils.js';
 import { stripConfiguredBlocks } from './lib/tag-rules.js';
 import { injectStatusbarText, normalizeStatusPlaceholder } from './lib/inject-utils.js';
 
@@ -62,8 +62,11 @@ async function requestExternalOnce(s,messages,signal,onDelta){
  const response=s.apiTransport==='direct'?await fetch(endpoint(s),{method:'POST',headers:headers(s),credentials:'omit',redirect:'error',signal,body:JSON.stringify(body)}):await nativeApiFetch(s,'generate',body,signal);
  log(response.ok?'info':'error','API','HTTP '+response.status);
  if(!response.ok){let hint='';try{const raw=await response.clone().text();const data=JSON.parse(raw);hint=explainError(data.error||data);}catch{}throw Object.assign(Error('独立 API 请求失败 HTTP '+response.status+(hint?' · '+hint:'')),{status:response.status,response});}
- if(s.stream&&response.headers.get('content-type')?.includes('text/event-stream'))return readOpenAiStream(response,(_,text)=>onDelta(text));
- const data=await response.json();if(data?.error)throw Error('API 返回错误：'+explainError(data.error));return data?.choices?.[0]?.message?.content||data?.choices?.[0]?.text||'';
+ const mime=(response.headers.get('content-type')||'').split(';')[0].toLowerCase().trim();log('info','响应解析','响应类型 '+( /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)?mime:'未声明'));
+ if(mime.includes('event-stream')||mime.includes('ndjson')||(s.stream&&!mime.includes('json')&&!mime.includes('html')))return readOpenAiStream(response,(_,text)=>onDelta(text),stats=>log('info','流式统计','事件 '+stats.events+' · 无效帧 '+stats.invalid+' · 推理帧 '+stats.reasoning+' · 正文 '+stats.chars+' 字符 · 结束原因 '+(stats.finish||'无')+' · DONE '+stats.doneMarker));
+ let data;try{data=await response.json();}catch{throw Error('RESPONSE_JSON_INVALID');}
+ if(data?.error)throw Error('API 返回错误：'+explainError(data.error));
+ const text=extractStreamDelta(data);log('info','响应解析','JSON 正文 '+text.length+' 字符');if(!text.trim())throw Error('STREAM_EMPTY');return text;
 }
 async function generate(i,automatic=false){
  const c=ctx(),s=structuredClone(conf()),m=c?.chat?.[i];
@@ -82,8 +85,8 @@ async function generate(i,automatic=false){
   if(s.provider==='external')out=await requestExternal(s,messages,signal,text=>{if(!signal.aborted){preview=text.slice(0,50000);schedule();}});
   else out=await c.generateQuietPrompt({quietPrompt:messages[0].content+'\n\n目标正文：\n'+project(m.mes,s).slice(-20000)+'\n仅输出本次小剧场结果。',quietToLoud:false,responseLength:Math.max(64,Math.min(8192,Number(s.tokens)||600)),removeReasoning:true});
   if(signal.aborted||!isCurrent(snap)){say('warning','聊天或正文已变更，结果未保存');return;}
-  const text=stripConfiguredBlocks(String(out||''),s.outputExclude).trim();
-  if(!text)throw Error('模型未返回有效内容');
+  const rawText=String(out||'');const text=stripConfiguredBlocks(rawText,s.outputExclude).trim();log('info','结果清理','清理前 '+rawText.length+' 字符 · 清理后 '+text.length+' 字符');
+  if(!text)throw Error(rawText.trim()?'OUTPUT_FILTER_EMPTY':'STREAM_EMPTY');
   const prior=read()[snap.key];const versions=prior?[{text:prior.text,time:prior.time,mode:prior.mode},...(prior.versions||[])].slice(0,30):[];
   if(write(snap.key,{text:text.slice(0,100000),time:Date.now(),mode:s.mode,versions}))say('success','小剧场已生成');
  }catch(e){log(signal.aborted?'warn':'error','生成失败',signal.aborted?'请求已取消':explainError(e));if(!signal.aborted)say('error',diagnostics.clean(e.message||e));}
