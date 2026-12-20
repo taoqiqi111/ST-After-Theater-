@@ -354,7 +354,7 @@ function floatingUI(){
  const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');for(const [v,t] of Object.entries({inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'})){const o=el('option','',t);o.value=v;mode.append(o);}mode.onchange=()=>{conf().mode=mode.value;save();schedule();};
  controls.append(floor,mode);
  const status=el('div','at-floating-status'),result=el('div','at-result'),actions=el('div','at-actions');
- const body=el('div','at-floating-body');body.append(controls,status,result);win.append(head,body,actions);root.append(ball,win);document.body.append(root);
+ const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
  // Keep the workspace in the visual viewport, including mobile keyboard/rotation.
  let drag=null,suppressUntil=0;
  const layout=()=>{if(!drag)placeFloating(root,ball,win);};
@@ -377,7 +377,7 @@ function render(){
  const root=floatingUI(),ball=root.querySelector('.at-floating-ball'),win=root.querySelector('.at-floating-window');
  const power=win.querySelector('.at-power-toggle');power.textContent=s.enabled?'已开启':'已关闭';power.setAttribute('aria-checked',String(!!s.enabled));power.classList.toggle('at-power-on',!!s.enabled);ball.classList.toggle('at-power-off',!s.enabled);ball.setAttribute('aria-expanded',String(floatingOpen));ball.classList.toggle('at-busy',busy);ball.hidden=s.ballVisible===false;ball.title=!s.enabled?'余韵 · 已关闭':busy?'余韵 · 生成中':'打开余韵';ball.setAttribute('aria-label',ball.title);
  win.hidden=!floatingOpen||!!document.getElementById('at-history-dialog');if(!root.classList.contains('at-dragging'))placeFloating(root,ball,win);if(!floatingOpen)return;
- const data=read(),floor=win.querySelector('.at-floor-select'),mode=win.querySelector('.at-mode-select'),status=win.querySelector('.at-floating-status'),result=win.querySelector('.at-result'),actions=win.querySelector('.at-actions');
+ const data=read(),floor=win.querySelector('.at-floor-select'),mode=win.querySelector('.at-mode-select'),status=win.querySelector('.at-floating-status'),result=win.querySelector('.at-result'),actions=win.querySelector('.at-actions'),primary=win.querySelector('.at-primary-actions');
  const eligibleFloors=[];for(let i=c.chat.length-1;i>=0;i--)if(eligible(c.chat[i],s))eligibleFloors.push(i);
  if(!followLatest&&!eligibleFloors.includes(selectedFloor)){followLatest=true;selectedFloor=null;}
  const i=followLatest?last:selectedFloor,key=i>=0?keyOf(c,i):'',entry=data[key],running=busy&&runningKey===key;
@@ -392,9 +392,9 @@ function render(){
  const resultText=running?(preview||'正在生成…'):entry?.text||'点击生成小剧场，结果将在此显示，不占用正文空间。';
  if(result.textContent!==resultText)result.textContent=resultText;
  const sig=JSON.stringify([key,entry?.time,busy,running,i===last,s.provider,undo?.key,isGenerating(),s.enabled]);
- if(actions.dataset.sig===sig)return;actions.dataset.sig=sig;actions.replaceChildren();
- if(i<0){actions.append(button('重新识别正文',()=>{schedule();say('info','请检查正文标签设置；可清空标签或开启全文回退');}));}if(i>=0&&(i===last||s.provider==='external')){const gen=button(entry?'重新生成':'生成小剧场',()=>generate(i));gen.disabled=!s.enabled||busy||(s.provider==='host'&&isGenerating());actions.append(gen);}
- if(busy&&runningKey)actions.append(button('停止小剧场',()=>{controller?.abort();if(s.provider==='host')say('info','酒馆 API 已标记停止保存；主线生成控制仍由酒馆负责');}));
+ if(actions.dataset.sig===sig)return;actions.dataset.sig=sig;actions.replaceChildren();primary.replaceChildren();
+ if(i<0){primary.append(button('重新识别正文',()=>{schedule();say('info','请检查正文标签设置；可清空标签或开启全文回退');}));}if(i>=0&&(i===last||s.provider==='external')){const gen=button(entry?'重新生成':'生成小剧场',()=>generate(i));gen.disabled=!s.enabled||busy||(s.provider==='host'&&isGenerating());primary.append(gen);}
+ if(busy&&runningKey)primary.append(button('停止小剧场',()=>{controller?.abort();if(s.provider==='host')say('info','酒馆 API 已标记停止保存；主线生成控制仍由酒馆负责');}));
  if(entry){const del=button('删除小剧场',()=>{if(confirm('只删除小剧场，不删除正文？')){write(key,null);schedule();}});del.disabled=busy;actions.append(del);
   if(i===last)for(const [label,mode] of [['追加到回复','append'],['替换同名标签','replace'],['锚点注入','anchor']]){const btn=button(label,()=>inject(i,mode));btn.disabled=!s.enabled||busy||isGenerating();actions.append(btn);}
  }
