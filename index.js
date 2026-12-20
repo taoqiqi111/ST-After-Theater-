@@ -59,7 +59,7 @@ async function nativeApiFetch(s,action,body,signal){const headers=ctx()?.getRequ
 async function requestExternalOnce(s,messages,signal,onDelta){
  if(!s.model.trim())throw Error('请填写模型名称');
  const body={model:s.model,messages,stream:!!s.stream,max_tokens:Math.max(64,Math.min(32768,Math.floor(Number(s.tokens)||8192))),temperature:Math.max(0,Math.min(2,Number(s.temperature)||0))};
- log('info','生成预算','实际请求 max_tokens='+body.max_tokens+'（包含模型可能使用的推理预算）');
+ log('info','API','实际请求 stream='+body.stream);log('info','生成预算','实际请求 max_tokens='+body.max_tokens+'（包含模型可能使用的推理预算）');
  const response=s.apiTransport==='direct'?await fetch(endpoint(s),{method:'POST',headers:headers(s),credentials:'omit',redirect:'error',signal,body:JSON.stringify(body)}):await nativeApiFetch(s,'generate',body,signal);
  log(response.ok?'info':'error','API','HTTP '+response.status);
  if(!response.ok){let hint='';try{const raw=await response.clone().text();const data=JSON.parse(raw);hint=explainError(data.error||data);}catch{}throw Object.assign(Error('独立 API 请求失败 HTTP '+response.status+(hint?' · '+hint:'')),{status:response.status,response});}
@@ -83,7 +83,7 @@ async function generate(i,automatic=false){
   if(!isCurrent(snap)||signal.aborted){log('warn','生成','上下文改变或已取消');return;}
   lastPrompt=JSON.stringify(messages,null,2);
   let out;
-  if(s.provider==='external')out=await requestExternal(s,messages,signal,text=>{if(!signal.aborted){preview=text.slice(0,50000);schedule();}});
+  if(s.provider==='external')out=await requestExternal(s,messages,signal,text=>{if(!signal.aborted&&s.stream){preview=text.slice(0,50000);schedule();}});
   else out=await c.generateQuietPrompt({quietPrompt:messages[0].content+'\n\n目标正文：\n'+project(m.mes,s).slice(-20000)+'\n仅输出本次小剧场结果。',quietToLoud:false,responseLength:Math.max(64,Math.min(32768,Math.floor(Number(s.tokens)||8192))),removeReasoning:true});
   if(signal.aborted||!isCurrent(snap)){say('warning','聊天或正文已变更，结果未保存');return;}
   const rawText=String(out||'');const text=stripConfiguredBlocks(rawText,s.outputExclude).trim();log('info','结果清理','清理前 '+rawText.length+' 字符 · 清理后 '+text.length+' 字符');
@@ -137,7 +137,7 @@ function field(parent,label,key,type='text',options={}){
  else if(type==='textarea'){input=el('textarea','text_pole');input.rows=3;}
  else{input=el('input','text_pole');input.type=type;}
  if(type==='checkbox')input.checked=!!s[key];else input.value=s[key]??'';
- input.addEventListener('change',()=>{if(key==='enabled'){setPluginEnabled(input.checked);return;}if(key==='readingFontSize'){changeReadingFont(input.value);return;}s[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value):input.value;save();schedule();});
+ input.addEventListener('change',()=>{if(key==='enabled'){setPluginEnabled(input.checked);return;}if(key==='readingFontSize'){changeReadingFont(input.value);return;}if(key==='stream'){setStreamMode(input.value==='true');return;}s[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value):input.value;save();schedule();});
  input.dataset.atSetting=key;wrap.append(caption,input);parent.append(wrap);return input;
 }
 
@@ -290,6 +290,9 @@ async function runWorkspaceTask(i,task,extra='',batch=null){
 function readingFontSize(){const n=Number(conf().readingFontSize);return Math.max(10,Math.min(28,Number.isFinite(n)&&n>0?Math.round(n):14));}
 function applyReadingFont(node){node.style.setProperty('--at-reading-font',readingFontSize()+'px');}
 function changeReadingFont(value){const n=Number(value);conf().readingFontSize=Math.max(10,Math.min(28,Number.isFinite(n)&&n>0?Math.round(n):14));document.querySelectorAll('.at-ui').forEach(applyReadingFont);document.querySelectorAll('[data-at-setting="readingFontSize"],.at-font-slider').forEach(x=>{x.value=String(readingFontSize());});document.querySelectorAll('.at-font-value').forEach(x=>{x.textContent=readingFontSize()+' px';});save();}
+function setStreamMode(value){if(busy)return;conf().stream=!!value;save();syncStreamMode();schedule();}
+function syncStreamMode(){const s=conf();document.querySelectorAll('.at-stream-choice').forEach(node=>{const selected=(node.dataset.stream==='true')===!!s.stream;node.classList.toggle('at-stream-selected',selected);node.setAttribute('aria-pressed',String(selected));node.disabled=busy||s.provider!=='external';});const setting=document.querySelector('[data-at-setting="stream"]');if(setting){setting.value=String(!!s.stream);setting.disabled=busy||s.provider!=='external';}document.querySelectorAll('.at-stream-hint').forEach(node=>{node.textContent=s.provider!=='external'?'酒馆原生 API：跟随酒馆设置':busy?'当前请求进行中，结束后可切换':s.stream?'边生成边显示正文':'生成结束后一次性显示正文';});}
+function streamControls(){const box=el('div','at-stream-controls'),row=el('div','at-stream-options');row.setAttribute('role','group');row.setAttribute('aria-label','独立 API 输出模式');for(const [value,label] of [[true,'流式输出'],[false,'非流式输出']]){const b=button(label,()=>setStreamMode(value));b.classList.add('at-stream-choice');b.dataset.stream=String(value);row.append(b);}box.append(el('span','at-stream-label','输出方式'),row,el('small','at-stream-hint'));return box;}
 function fontControls(){const row=el('div','at-font-controls'),slider=el('input','at-font-slider'),value=el('span','at-font-value',readingFontSize()+' px');slider.type='range';slider.min='10';slider.max='28';slider.step='1';slider.value=String(readingFontSize());slider.setAttribute('aria-label','小剧场正文字号');slider.addEventListener('input',()=>changeReadingFont(slider.value));const minus=button('A−',()=>changeReadingFont(readingFontSize()-1)),plus=button('A+',()=>changeReadingFont(readingFontSize()+1));minus.setAttribute('aria-label','缩小正文');plus.setAttribute('aria-label','放大正文');row.append(minus,slider,value,plus,button('重置',()=>changeReadingFont(14)));return row;}
 function applyUITheme(node){if(!node)return;node.classList.remove('at-theme-dark','at-theme-light','at-theme-tavern');const mode=conf().uiTheme;node.classList.add('at-theme-'+(['dark','light','tavern'].includes(mode)?mode:'tavern'));node.classList.add('at-ui');applyReadingFont(node);}
 function cycleUITheme(){const modes=['tavern','light','dark'];conf().uiTheme=modes[(modes.indexOf(conf().uiTheme)+1)%modes.length];save();document.querySelectorAll('.at-ui').forEach(applyUITheme);const input=document.querySelector('[data-at-setting="uiTheme"]');if(input)input.value=conf().uiTheme;}
@@ -301,7 +304,7 @@ function settingsUI(){
  const modelList=el('select','text_pole');modelList.hidden=true;modelList.onchange=()=>{conf().model=modelList.value;save();b.querySelector('[data-at-model]')?.setAttribute('value',modelList.value);};
  const modelField=[...b.querySelectorAll('.at-field input')].at(-1);if(modelField)modelField.dataset.atModel='1';
  b.append(button('连接 / 获取模型列表',async()=>{try{const s=conf(),signal=AbortSignal.timeout(20000),r=s.apiTransport==='direct'?await fetch(endpoint(s,true),{headers:headers(s),credentials:'omit',redirect:'error',signal}):await nativeApiFetch(s,'status',{},signal);if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(data?.error)throw Error('连接失败，请检查接口、密钥和酒馆后端日志');const ids=extractModelIds(data);if(!ids.length)throw Error('未返回模型列表，可手动输入模型');modelList.replaceChildren(...ids.map(id=>{const o=el('option','',id);o.value=id;return o;}));modelList.hidden=false;if(!ids.includes(s.model)){s.model=ids[0];if(modelField)modelField.value=s.model;save();}modelList.value=s.model;modelList.onchange=()=>{conf().model=modelList.value;if(modelField)modelField.value=modelList.value;save();};say('success','已取得 '+ids.length+' 个模型');}catch(e){say('error',e.message);}}),modelList);
- field(b,'独立 API 流式输出','stream','checkbox');field(b,'独立 API 重试次数（0–10）','retries','number');field(b,'读取所有可见历史（独立 API）','historyVisible','checkbox');field(b,'锚点注入位置','anchorPosition','select',{start:'楼层开头',end:'楼层末尾',before:'锚点之前',after:'锚点之后'});field(b,'锚点原文（前后插入时填写）','anchorText','textarea');const tokenField=field(b,'生成 Token 上限（含推理，64–32768）','tokens','number');tokenField.min='64';tokenField.max='32768';tokenField.step='1';b.append(el('small','','推理模型建议 8192–16384；实际支持上限取决于服务。提高预算可能增加费用，不自动重复请求。'));field(b,'温度','temperature','number');field(b,'读取最近楼数（独立 API）','history','number');field(b,'正文标签名（留空读取全文）','bodyTag');field(b,'找不到正文标签时读取清理后的全文','bodyFallback','checkbox');field(b,'历史排除标签，每行一个','exclude','textarea');field(b,'生成结果排除标签','outputExclude','textarea');field(b,'自定义任务指令','prompt','textarea');field(b,'附加预设提示词（手动粘贴）','presetText','textarea');field(b,'选用的世界书名称，每行一个（读取未禁用条目）','worldbooks','textarea');field(b,'注入后统一文末 StatusPlaceHolderImpl 标记','normalizeMarker','checkbox');
+ field(b,'独立 API 输出方式','stream','select',{'true':'流式输出','false':'非流式输出'});field(b,'独立 API 重试次数（0–10）','retries','number');field(b,'读取所有可见历史（独立 API）','historyVisible','checkbox');field(b,'锚点注入位置','anchorPosition','select',{start:'楼层开头',end:'楼层末尾',before:'锚点之前',after:'锚点之后'});field(b,'锚点原文（前后插入时填写）','anchorText','textarea');const tokenField=field(b,'生成 Token 上限（含推理，64–32768）','tokens','number');tokenField.min='64';tokenField.max='32768';tokenField.step='1';b.append(el('small','','推理模型建议 8192–16384；实际支持上限取决于服务。提高预算可能增加费用，不自动重复请求。'));field(b,'温度','temperature','number');field(b,'读取最近楼数（独立 API）','history','number');field(b,'正文标签名（留空读取全文）','bodyTag');field(b,'找不到正文标签时读取清理后的全文','bodyFallback','checkbox');field(b,'历史排除标签，每行一个','exclude','textarea');field(b,'生成结果排除标签','outputExclude','textarea');field(b,'自定义任务指令','prompt','textarea');field(b,'附加预设提示词（手动粘贴）','presetText','textarea');field(b,'选用的世界书名称，每行一个（读取未禁用条目）','worldbooks','textarea');field(b,'注入后统一文末 StatusPlaceHolderImpl 标记','normalizeMarker','checkbox');
  const library=el('textarea','text_pole at-library-json');library.rows=5;library.value=JSON.stringify(conf().components,null,2);
  b.append(button('导入 JSON / TXT 文件',openImport),el('small','','组件库 JSON：每项包含 id、name、prompt、scope（global/character/preset）、binding。'),library,button('保存组件库',()=>{try{const a=JSON.parse(library.value);if(!Array.isArray(a)||a.some(x=>!x||typeof x.id!=='string'||typeof x.prompt!=='string'))throw Error('组件格式无效');conf().components=a;save();say('success','组件库已保存');}catch(e){say('error',e.message);}}));
  field(b,'当前组件 ID（留空不使用）','componentId');b.append(button('打开综合工作台',()=>workspace.open(latest(ctx()))));
@@ -372,7 +375,7 @@ function floatingUI(){
  const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');for(const [v,t] of Object.entries({inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'})){const o=el('option','',t);o.value=v;mode.append(o);}mode.onchange=()=>{conf().mode=mode.value;save();schedule();};
  controls.append(floor,mode);
  const status=el('div','at-floating-status'),result=el('div','at-result'),actions=el('div','at-actions');
- const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,fontControls(),status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
+ const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,streamControls(),fontControls(),status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
  // Keep the workspace in the visual viewport, including mobile keyboard/rotation.
  let drag=null,suppressUntil=0;
  const layout=()=>{if(!drag)placeFloating(root,ball,win);};
@@ -394,7 +397,7 @@ function render(){
  if(!chatKey(c)){if(existing)removeFloating();return;}
  const root=floatingUI(),ball=root.querySelector('.at-floating-ball'),win=root.querySelector('.at-floating-window');
  const power=win.querySelector('.at-power-toggle');power.textContent=s.enabled?'已开启':'已关闭';power.setAttribute('aria-checked',String(!!s.enabled));power.classList.toggle('at-power-on',!!s.enabled);ball.classList.toggle('at-power-off',!s.enabled);ball.setAttribute('aria-expanded',String(floatingOpen));ball.classList.toggle('at-busy',busy);ball.hidden=s.ballVisible===false;ball.title=!s.enabled?'余韵 · 已关闭':busy?'余韵 · 生成中':'打开余韵';ball.setAttribute('aria-label',ball.title);
- win.hidden=!floatingOpen||!!document.getElementById('at-history-dialog');if(!root.classList.contains('at-dragging'))placeFloating(root,ball,win);if(!floatingOpen)return;
+ syncStreamMode();win.hidden=!floatingOpen||!!document.getElementById('at-history-dialog');if(!root.classList.contains('at-dragging'))placeFloating(root,ball,win);if(!floatingOpen)return;
  const data=read(),floor=win.querySelector('.at-floor-select'),mode=win.querySelector('.at-mode-select'),status=win.querySelector('.at-floating-status'),result=win.querySelector('.at-result'),actions=win.querySelector('.at-actions'),primary=win.querySelector('.at-primary-actions');
  const eligibleFloors=[];for(let i=c.chat.length-1;i>=0;i--)if(eligible(c.chat[i],s))eligibleFloors.push(i);
  if(!followLatest&&!eligibleFloors.includes(selectedFloor)){followLatest=true;selectedFloor=null;}
@@ -407,7 +410,7 @@ function render(){
  floor.value=followLatest?'latest':String(selectedFloor);mode.value=s.mode;mode.disabled=busy;
  const statusText=!s.enabled?'插件已关闭 · 历史仍可查看':i<0?'未识别到有效正文，请检查正文标签及排除设置':('第 '+(i+1)+' 楼'+(running?' · 生成中':entry?' · 已生成':' · 未生成')+(s.auto?' · 自动生成已开启':' · 自动生成已关闭')+(s.provider==='host'?(i!==last?' · 历史楼层请使用独立 API':' · 酒馆 API 与主线共用生成状态'):' · 独立 API，可继续聊天'));
  if(status.textContent!==statusText)status.textContent=statusText;
- const resultText=running?(preview||'正在生成…'):entry?.text||'点击生成小剧场，结果将在此显示，不占用正文空间。';
+ const resultText=running?(preview||(s.provider==='external'&&!s.stream?'非流式生成中，完成后显示全部正文…':'正在生成…')):entry?.text||'点击生成小剧场，结果将在此显示，不占用正文空间。';
  if(result.textContent!==resultText)result.textContent=resultText;
  const sig=JSON.stringify([key,entry?.time,busy,running,i===last,s.provider,undo?.key,isGenerating(),s.enabled]);
  if(actions.dataset.sig===sig)return;actions.dataset.sig=sig;actions.replaceChildren();primary.replaceChildren();
