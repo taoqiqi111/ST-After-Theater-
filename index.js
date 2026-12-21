@@ -1,4 +1,5 @@
 import { isGenerating } from '/script.js';
+import { groupModes } from './lib/mode-groups.js';
 import { readCardArchive } from './lib/card-archive.js';
 import { world_names } from '/scripts/world-info.js';
 import { presetEntries, worldEntries, selectedText, readNamedPreset } from './lib/source-prompts.js';
@@ -34,7 +35,24 @@ function eligible(m,s=conf()){try{return plainAssistant(m)&&!!project(m.mes,s);}
 function latest(c){for(let i=(c?.chat?.length||0)-1;i>=0;i--)if(eligible(c.chat[i]))return i;return -1;}
 function latestAssistant(c){for(let i=(c?.chat?.length||0)-1;i>=0;i--)if(plainAssistant(c.chat[i]))return i;return -1;}
 function isCurrent(snapshot){const c=ctx();return active&&conf().enabled&&snapshot.session===session&&chatKey(c)===snapshot.chat&&keyOf(c,snapshot.i)===snapshot.key;}
-function componentFor(c,s){return s.components.find(x=>x.id===s.componentId&&(!x.scope||x.scope==='global'||(x.scope==='character'&&x.binding===c.characters?.[c.characterId]?.name)||(x.scope==='preset'&&x.binding===currentPreset(c))));}
+function componentAvailable(c,x){return !!x&&(!x.scope||x.scope==='global'||(x.scope==='character'&&x.binding===c?.characters?.[c?.characterId]?.name)||(x.scope==='preset'&&x.binding===currentPreset(c)));}
+function componentFor(c,s){return (s.components||[]).find(x=>x.id===s.componentId&&componentAvailable(c,x));}
+const builtinLabels={inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'};
+function syncModeSelect(select,c,s){
+ if(!select)return;
+ const groups=groupModes((s.components||[]).filter(x=>componentAvailable(c,x)),builtinLabels),sig=JSON.stringify(groups);
+ if(select.dataset.modeSig!==sig){select.dataset.modeSig=sig;select.replaceChildren();for(const [name,items] of groups){const g=el('optgroup');g.label=name;for(const [id,label] of items){const o=el('option','',label);o.value=id;g.append(o);}select.append(g);}}
+ const value=s.mode==='component'&&componentFor(c,s)?'component:'+s.componentId:s.mode;
+ select.value=Array.from(select.options).some(o=>o.value===value)?value:'inner';select.disabled=busy;
+}
+function selectTheaterMode(value){
+ if(busy)return;const s=conf(),c=ctx();
+ if(value.startsWith('component:')){const id=value.slice(10);if(!(s.components||[]).some(x=>x.id===id&&componentAvailable(c,x)))return;s.mode='component';s.componentId=id;}
+ else if(Object.hasOwn(builtinLabels,value)){s.mode=value;s.componentId='';}
+ else return;
+ const p=document.getElementById('at-unified-settings'),idField=p?.querySelector('[data-at-setting="componentId"]');if(idField)idField.value=s.componentId;
+ save();syncModeSelect(p?.querySelector('[data-at-setting="mode"]'),c,s);schedule();
+}
 function currentPreset(c){try{return c.getPresetManager?.()?.getSelectedPresetName?.()||c.chatCompletionSettings?.preset_settings_openai||'';}catch{return '';}}
 async function buildMessages(c,i,s){
  const m=c.chat[i],component=componentFor(c,s);
@@ -93,8 +111,8 @@ async function generate(i,automatic=false){
   if(signal.aborted||!isCurrent(snap)){say('warning','聊天或正文已变更，结果未保存');return;}
   const rawText=String(out||'');const text=stripConfiguredBlocks(rawText,s.outputExclude).trim();log('info','结果清理','清理前 '+rawText.length+' 字符 · 清理后 '+text.length+' 字符');
   if(!text)throw Error(rawText.trim()?'OUTPUT_FILTER_EMPTY':'STREAM_EMPTY');
-  const prior=read()[snap.key];const versions=prior?[{text:prior.text,time:prior.time,mode:prior.mode},...(prior.versions||[])].slice(0,30):[];
-  if(write(snap.key,{text:text.slice(0,100000),time:Date.now(),mode:s.mode,versions}))say('success','小剧场已生成');
+  const prior=read()[snap.key];const versions=prior?[{text:prior.text,time:prior.time,mode:prior.mode,modeLabel:prior.modeLabel},...(prior.versions||[])].slice(0,30):[];
+  if(write(snap.key,{text:text.slice(0,100000),time:Date.now(),mode:s.mode,modeLabel:s.mode==='component'?componentFor(c,s)?.name||builtinLabels.component:builtinLabels[s.mode],versions}))say('success','小剧场已生成');
  }catch(e){log(signal.aborted?'warn':'error','生成失败',signal.aborted?'请求已取消':explainError(e));if(!signal.aborted)say('error',diagnostics.clean(e.message||e));}
  finally{log('info','生成','任务结束');clearTimeout(timeout);busy=false;runningKey='';preview='';controller=null;schedule();}
 }
@@ -142,7 +160,7 @@ function field(parent,label,key,type='text',options={}){
  else if(type==='textarea'){input=el('textarea','text_pole');input.rows=3;}
  else{input=el('input','text_pole');input.type=type;}
  if(type==='checkbox')input.checked=!!s[key];else input.value=s[key]??'';
- input.addEventListener('change',()=>{if(key==='enabled'){setPluginEnabled(input.checked);return;}if(key==='readingFontSize'){changeReadingFont(input.value);return;}if(key==='stream'){setStreamMode(input.value==='true');return;}s[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value):input.value;save();schedule();});
+ input.addEventListener('change',()=>{if(key==='enabled'){setPluginEnabled(input.checked);return;}if(key==='mode'){selectTheaterMode(input.value);return;}if(key==='readingFontSize'){changeReadingFont(input.value);return;}if(key==='stream'){setStreamMode(input.value==='true');return;}s[key]=type==='checkbox'?input.checked:type==='number'?Number(input.value):input.value;save();schedule();});
  input.dataset.atSetting=key;wrap.append(caption,input);parent.append(wrap);return input;
 }
 
@@ -233,28 +251,28 @@ function openImport(){
  const targetLabel=el('label','at-import-target-label');targetLabel.append(el('span','','导入到'),dest);
  const info=el('div','at-import-info','选择文件后会显示识别结果');
  const previewBox=el('pre','at-import-preview');
- let staged=[],stagedCards=[],sequence=0;const archiveOption=el('option','','保存至角色卡世界书资料库（只读）');archiveOption.value='cardArchive';
+ const itemList=el('div','at-source-rows at-file-items');let staged=[],stagedCards=[],sequence=0;let selectedItems=new Set();const archiveOption=el('option','','保存至角色卡世界书资料库（只读）');archiveOption.value='cardArchive';
  const apply=button('确认导入',()=>{
-  if((!staged.length&&!stagedCards.length)||busy)return;
+  if((!stagedCards.length&&!selectedItems.size)||busy)return;
   if(stagedCards.length){
    try{const existing=readCardArchives();const added=stagedCards.map((book,i)=>({...book,id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+i+'-'+Math.random().toString(36).slice(2)}));writeCardArchives([...existing,...added]);refreshCardArchives();dlg.close();say('success','已保存 '+added.reduce((n,b)=>n+b.entries.length,0)+' 项角色卡资料');}
    catch{info.textContent='保存失败：浏览器本地存储空间不足或不可用';}
    return;
   }
-  const s=conf(),target=dest.value;
+  const s=conf(),target=dest.value,picked=staged.filter((_,i)=>selectedItems.has(i));
   if(target==='library'){
-   addImportedComponents(staged);
+   addImportedComponents(picked);
    // Imported templates are not automatically activated.
   }else if(target==='prompt'||target==='presetText'){
-   const added=staged.map(x=>x.prompt).join('\n\n');
+   const added=picked.map(x=>x.prompt).join('\n\n');
    s[target]=[s[target],added].filter(Boolean).join('\n\n');
   }else return;
-  save();refreshImportFields();schedule();dlg.close();say('success','已导入 '+staged.length+' 项');
+  save();refreshImportFields();schedule();dlg.close();say('success','已导入 '+picked.length+' 项');
  });
  apply.classList.add('st-esg-primary-action','at-import-confirm');
  apply.disabled=true;
  async function loadFiles(fileList){
-  const seq=++sequence,files=[...fileList];staged=[];stagedCards=[];dest.disabled=false;archiveOption.remove();apply.disabled=true;previewBox.textContent='';
+  const seq=++sequence,files=[...fileList];staged=[];stagedCards=[];selectedItems.clear();itemList.replaceChildren();dest.disabled=false;archiveOption.remove();apply.disabled=true;previewBox.textContent='';
   if(!files.length)return;
   selected.textContent=files.map(f=>f.name).join('、');
   if(files.length>30){info.textContent='一次最多选择 30 个文件';return;}
@@ -268,7 +286,7 @@ function openImport(){
    const parsed=parseImport(decoded,f.name);
    totalChars+=parsed.reduce((n,x)=>n+x.prompt.length,0);
    if(items.length+parsed.length>500||totalChars>1000000)throw Error('导入内容超过单次上限');
-   items.push(...parsed);
+   items.push(...parsed.map(x=>({...x,source:f.name})));
   }catch(e){errors.push(f.name+'：'+e.message);}}
   if(seq!==sequence||!dlg.isConnected)return;
   if(cards.length&&items.length){info.textContent='请将角色卡文件与普通组件文件分开导入。';return;}
@@ -280,14 +298,19 @@ function openImport(){
   }
   staged=items;
   info.textContent='识别 '+items.length+' 项'+(errors.length?'；未能导入：\n'+errors.join('\n'):'');
-  previewBox.textContent=items.map(x=>'【'+x.name+'】 '+x.scope+(x.binding?' / '+x.binding:'')+'\n'+x.prompt.slice(0,400)+(x.prompt.length>400?'…':'')).join('\n\n').slice(0,30000);
-  apply.disabled=!items.length;
+  const updateSelection=()=>{const picked=items.filter((_,i)=>selectedItems.has(i));info.textContent='识别 '+items.length+' 项 · 已选 '+picked.length+' 项'+(errors.length?'；未能导入：\n'+errors.join('\n'):'');previewBox.textContent=picked.map(x=>'【'+x.name+'】 '+x.source+'\n'+x.prompt.slice(0,400)+(x.prompt.length>400?'…':'')).join('\n\n').slice(0,30000);apply.disabled=!picked.length;};
+  let lastSource=null;const checks=[];
+  const chooseAll=button('全选',()=>{checks.forEach((x,i)=>{x.checked=true;selectedItems.add(i);});updateSelection();});
+  const clearAll=button('取消全选',()=>{checks.forEach(x=>x.checked=false);selectedItems.clear();updateSelection();});
+  const tools=el('div','at-file-select-tools');tools.append(chooseAll,clearAll);if(items.length)itemList.append(tools);
+  for(const [i,item] of items.entries()){if(item.source!==lastSource){itemList.append(el('strong','at-file-group-name',item.source||'导入小剧场'));lastSource=item.source;}const label=el('label','at-source-row'),check=el('input'),name=el('span','',item.name);check.type='checkbox';check.onchange=()=>{if(check.checked)selectedItems.add(i);else selectedItems.delete(i);updateSelection();};checks.push(check);label.append(check,name);itemList.append(label);}
+  updateSelection();
  }
  input.addEventListener('change',async()=>{const files=[...(input.files||[])];input.value='';await loadFiles(files);});
  picker.addEventListener('dragover',e=>{e.preventDefault();picker.classList.add('at-dragover');});
  picker.addEventListener('dragleave',()=>picker.classList.remove('at-dragover'));
  picker.addEventListener('drop',e=>{e.preventDefault();picker.classList.remove('at-dragover');loadFiles(e.dataTransfer?.files||[]);});
- body.append(button('从聊天补全预设 / 世界书导入小剧场',()=>{dlg.close();sourcePicker('library');}),picker,selected,targetLabel,info,previewBox);
+ body.append(button('从聊天补全预设 / 世界书导入小剧场',()=>{dlg.close();sourcePicker('library');}),picker,selected,targetLabel,info,itemList,previewBox);
  const footer=el('div','at-import-footer');footer.append(apply);
  dlg.append(head,body,footer);
  document.body.append(input,dlg);
@@ -370,7 +393,7 @@ function stylePromptGroup(){
 function settingsUI(){
  const host=document.querySelector('#extensions_settings2,#extensions_settings');if(!host||document.getElementById('at-unified-settings'))return;
  const p=el('div','inline-drawer');p.id='at-unified-settings';const h=el('div','inline-drawer-toggle inline-drawer-header');h.append(el('b','','余韵 · 正文后小剧场'),el('div','inline-drawer-icon fa-solid fa-circle-chevron-down down'));const b=el('div','inline-drawer-content');applyUITheme(b);b.style.display='none';
- field(b,'界面主题','uiTheme','select',{tavern:'跟随酒馆',light:'浅色',dark:'深色'}).addEventListener('change',()=>document.querySelectorAll('.at-ui').forEach(applyUITheme));const fontField=field(b,'阅读字号（10–28 px）','readingFontSize','number');fontField.min='10';fontField.max='28';fontField.step='1';field(b,'显示悬浮球（关闭后从魔法棒进入）','ballVisible','checkbox');field(b,'悬浮球贴边自动半隐藏','ballHalfHide','checkbox');field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');field(b,'演绎模式','mode','select',{inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'});
+ field(b,'界面主题','uiTheme','select',{tavern:'跟随酒馆',light:'浅色',dark:'深色'}).addEventListener('change',()=>document.querySelectorAll('.at-ui').forEach(applyUITheme));const fontField=field(b,'阅读字号（10–28 px）','readingFontSize','number');fontField.min='10';fontField.max='28';fontField.step='1';field(b,'显示悬浮球（关闭后从魔法棒进入）','ballVisible','checkbox');field(b,'悬浮球贴边自动半隐藏','ballHalfHide','checkbox');field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');const modeField=field(b,'演绎模式','mode','select',builtinLabels);syncModeSelect(modeField,ctx(),conf());
  field(b,'连接方式','provider','select',{host:'酒馆当前 API',external:'独立 OpenAI 兼容 API'});field(b,'请求方式','apiTransport','select',{native:'酒馆原生后端转发（推荐）',direct:'浏览器直连'});field(b,'允许 HTTP（明文传输，仅可信服务）','allowHttp','checkbox');field(b,'自定义 API 地址（含 /v1）','url');field(b,'API Key（仅保存在酒馆设置）','key','password');field(b,'模型','model');
  const modelList=el('select','text_pole');modelList.hidden=true;modelList.onchange=()=>{conf().model=modelList.value;save();b.querySelector('[data-at-model]')?.setAttribute('value',modelList.value);};
  const modelField=[...b.querySelectorAll('.at-field input')].at(-1);if(modelField)modelField.dataset.atModel='1';
@@ -436,7 +459,7 @@ function openHistory(){
  const head=el('header','at-ws-head');head.append(el('strong','','历史小剧场'),button('返回',()=>closeHistory()),fontControls());
  const search=el('input','text_pole');search.placeholder='搜索楼层、类型或正文';const list=el('div','at-history-list'),foot=el('div','at-ws-footer');let page=0;const pageSize=15;
  const labels={inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'};
- function renderHistory(){if(chatKey(ctx())!==chat){closeHistory(false);return;}const q=search.value.trim().toLowerCase();const rows=[];for(const [key,entry] of Object.entries(read())){let k;try{k=JSON.parse(key);}catch{continue;}if(!Array.isArray(k)||k[0]!==chat||!entry?.text)continue;for(const [v,item] of [entry,...(entry.versions||[])].entries()){const label='第 '+(k[1]+1)+' 楼 · '+(labels[item.mode]||item.mode||'小剧场');if(q&&!(label+' '+item.text).toLowerCase().includes(q))continue;rows.push({key,k,item,v,label});}}rows.sort((a,b)=>b.item.time-a.item.time);page=Math.min(page,Math.max(0,Math.ceil(rows.length/pageSize)-1));list.replaceChildren();for(const row of rows.slice(page*pageSize,(page+1)*pageSize)){const valid=keyOf(ctx(),row.k[1])===row.key;const card=el('details','at-ws-group'),summary=el('summary','',row.label+(row.v?' · 旧版本':'')+(valid?'':' · 已失效'));const body=el('div','at-history-content');body.append(el('small','',new Date(row.item.time).toLocaleString()),el('div','at-history-text',row.item.text));const actions=el('div','at-ws-actions');actions.append(button('复制',async()=>{try{await navigator.clipboard.writeText(row.item.text);say('success','已复制');}catch{say('warning','请长按文本复制');}}));if(valid)actions.append(button('定位楼层',()=>{selectedFloor=row.k[1];followLatest=false;closeHistory();document.querySelector('#chat .mes[mesid="'+row.k[1]+'"]')?.scrollIntoView({block:'center'});}));actions.append(button('删除',()=>{if(!confirm('删除此版本？'))return;const current=read()[row.key];if(!current)return;const all=[current,...(current.versions||[])];if(all[row.v]?.time!==row.item.time||all[row.v]?.text!==row.item.text){renderHistory();return;}all.splice(row.v,1);if(all.length){const [first,...rest]=all;write(row.key,{...first,versions:rest.map(({text,time,mode})=>({text,time,mode}))});}else write(row.key,null);renderHistory();schedule();}));body.append(actions);card.append(summary,body);list.append(card);}if(!rows.length)list.append(el('small','','暂无匹配记录'));foot.replaceChildren(button('上一页',()=>{if(page>0){page--;renderHistory();}}),el('span','',(page+1)+' / '+Math.max(1,Math.ceil(rows.length/pageSize))),button('下一页',()=>{if((page+1)*pageSize<rows.length){page++;renderHistory();}}),button('刷新',renderHistory));}
+ function renderHistory(){if(chatKey(ctx())!==chat){closeHistory(false);return;}const q=search.value.trim().toLowerCase();const rows=[];for(const [key,entry] of Object.entries(read())){let k;try{k=JSON.parse(key);}catch{continue;}if(!Array.isArray(k)||k[0]!==chat||!entry?.text)continue;for(const [v,item] of [entry,...(entry.versions||[])].entries()){const label='第 '+(k[1]+1)+' 楼 · '+(item.modeLabel||labels[item.mode]||item.mode||'小剧场');if(q&&!(label+' '+item.text).toLowerCase().includes(q))continue;rows.push({key,k,item,v,label});}}rows.sort((a,b)=>b.item.time-a.item.time);page=Math.min(page,Math.max(0,Math.ceil(rows.length/pageSize)-1));list.replaceChildren();for(const row of rows.slice(page*pageSize,(page+1)*pageSize)){const valid=keyOf(ctx(),row.k[1])===row.key;const card=el('details','at-ws-group'),summary=el('summary','',row.label+(row.v?' · 旧版本':'')+(valid?'':' · 已失效'));const body=el('div','at-history-content');body.append(el('small','',new Date(row.item.time).toLocaleString()),el('div','at-history-text',row.item.text));const actions=el('div','at-ws-actions');actions.append(button('复制',async()=>{try{await navigator.clipboard.writeText(row.item.text);say('success','已复制');}catch{say('warning','请长按文本复制');}}));if(valid)actions.append(button('定位楼层',()=>{selectedFloor=row.k[1];followLatest=false;closeHistory();document.querySelector('#chat .mes[mesid="'+row.k[1]+'"]')?.scrollIntoView({block:'center'});}));actions.append(button('删除',()=>{if(!confirm('删除此版本？'))return;const current=read()[row.key];if(!current)return;const all=[current,...(current.versions||[])];if(all[row.v]?.time!==row.item.time||all[row.v]?.text!==row.item.text){renderHistory();return;}all.splice(row.v,1);if(all.length){const [first,...rest]=all;write(row.key,{...first,versions:rest.map(({text,time,mode,modeLabel})=>({text,time,mode,modeLabel}))});}else write(row.key,null);renderHistory();schedule();}));body.append(actions);card.append(summary,body);list.append(card);}if(!rows.length)list.append(el('small','','暂无匹配记录'));foot.replaceChildren(button('上一页',()=>{if(page>0){page--;renderHistory();}}),el('span','',(page+1)+' / '+Math.max(1,Math.ceil(rows.length/pageSize))),button('下一页',()=>{if((page+1)*pageSize<rows.length){page++;renderHistory();}}),button('刷新',renderHistory));}
  search.addEventListener('input',()=>{page=0;list.scrollTop=0;renderHistory();});list.tabIndex=0;list.setAttribute('aria-label','历史小剧场内容，可上下滚动');list.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});list.addEventListener('touchmove',e=>e.stopPropagation(),{passive:true});list.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});const searchTools=el('div','at-history-search-tools');searchTools.append(search);dlg.append(head,searchTools,list,foot);const root=floatingUI();floatingOpen=false;root.querySelector('.at-floating-window').hidden=true;root.append(dlg);schedule();renderHistory();
 }
 function floatingUI(){
@@ -447,7 +470,7 @@ function floatingUI(){
  const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收纳',toggleBall),fontControls());tools.append(button('主题',cycleUITheme),button('历史',openHistory),button('日志',openDiagnostics),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收起',()=>{floatingOpen=false;schedule();}));head.append(titleRow,tools);
  const controls=el('div','at-floating-controls');
  const floor=el('select','text_pole at-floor-select');floor.setAttribute('aria-label','选择聊天楼层');floor.onchange=()=>{followLatest=floor.value==='latest';selectedFloor=followLatest?null:Number(floor.value);schedule();};
- const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');for(const [v,t] of Object.entries({inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'})){const o=el('option','',t);o.value=v;mode.append(o);}mode.onchange=()=>{conf().mode=mode.value;save();schedule();};
+ const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');syncModeSelect(mode,ctx(),conf());mode.onchange=()=>selectTheaterMode(mode.value);
  controls.append(floor,mode);
  const status=el('div','at-floating-status'),result=el('div','at-result'),actions=el('div','at-actions');
  const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,streamControls(),status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
@@ -466,7 +489,7 @@ function floatingUI(){
 }
 function render(){
  frame=0;if(!active)return;settingsUI();ensureWandEntry();
- const c=ctx(),s=conf(),last=latest(c);if(!Object.hasOwn(modes,s.mode)){s.mode='inner';save();}
+ const c=ctx(),s=conf(),last=latest(c);if(!Object.hasOwn(modes,s.mode)){s.mode='inner';save();}syncModeSelect(document.querySelector('#at-unified-settings [data-at-setting="mode"]'),c,s);
  document.querySelectorAll('#chat .at-unified-panel').forEach(n=>n.remove());
  const existing=document.getElementById('at-floating-root');
  if(!chatKey(c)){if(existing)removeFloating();return;}
@@ -482,7 +505,7 @@ function render(){
   floor.dataset.sig=floorSig;const latestOption=el('option','','跟随最新楼层');latestOption.value='latest';
   floor.replaceChildren(latestOption,...eligibleFloors.map(n=>{const o=el('option','', '第 '+(n+1)+' 楼 · '+(c.chat[n].name||'Char')+(data[keyOf(c,n)]?' · 已生成':''));o.value=String(n);return o;}));
  }
- floor.value=followLatest?'latest':String(selectedFloor);mode.value=s.mode;mode.disabled=busy;
+ floor.value=followLatest?'latest':String(selectedFloor);syncModeSelect(mode,c,s);
  const statusText=!s.enabled?'插件已关闭 · 历史仍可查看':i<0?'未识别到有效正文，请检查正文标签及排除设置':('第 '+(i+1)+' 楼'+(running?' · 生成中':entry?' · 已生成':' · 未生成')+(s.auto?' · 自动生成已开启':' · 自动生成已关闭')+(s.provider==='host'?(i!==last?' · 历史楼层请使用独立 API':' · 酒馆 API 与主线共用生成状态'):' · 独立 API，可继续聊天'));
  if(status.textContent!==statusText)status.textContent=statusText;
  const resultText=running?(preview||(s.provider==='external'&&!s.stream?'非流式生成中，完成后显示全部正文…':'正在生成…')):entry?.text||'点击生成小剧场，结果将在此显示，不占用正文空间。';
