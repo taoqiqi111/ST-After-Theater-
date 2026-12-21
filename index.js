@@ -10,14 +10,6 @@ import { applyAnchorInsertions } from './lib/anchor-insertion.js';
 import { createWorkspace, TASKS, snapshotHistory, sameHistory } from './lib/workspace.js';
 const ID='stAfterTheaterUnified', STORE='stAfterTheater.v2';
 const modes={inner:'以角色第一人称写出未说出口的内心独白。',backstage:'从幕后视角演绎轻松花絮。',parallel:'创作与主线独立的假设分支。',comment:'以角色口吻评论本楼情节。',component:'按照组件任务指令生成所需组件。'};
-const ordinaryModeLabels={inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'};
-const specialModes=[["special_invisible","透明人","以角色意外隐身为前提，描写生活中的误会、观察与解决问题的过程。"],["special_photo","拍摄花絮","描写角色自愿参与的一次摄影或短片拍摄，重点表现镜头之外的趣事、对话和互动。"],["special_fantasy","幻想片段","以角色的想象或梦境展开一段与现实剧情不同的短篇，明确区分幻想与事实。"],["special_script","台本朗读","创作一段角色共同朗读剧本的花絮，通过台词、停顿和表情展现人物关系。"],["special_synesthesia","通感","通过色彩、声音、气味和温度之间的奇妙联想描写角色的日常体验。"],["special_roleplay","角色扮演","描写双方自愿参与的非露骨角色扮演游戏，突出身份反差、幽默和情感交流。"],["special_kinggame","国王游戏","描写朋友之间自愿参与的聚会小游戏，任务限于安全、可拒绝的趣味挑战。"],["special_mask","覆面谜题","以面具、化装舞会或身份谜题为背景，描写角色之间的推测、误会和揭晓。"]];
-const adultModes=[["adult_tension","暧昧张力","通过对话、迟疑、目光和未说出口的情感表现成年角色之间的吸引力。"],["adult_intimacy","亲密时刻","描写成年角色相互尊重的亲密交流与信任；涉及性行为时以留白处理。"],["adult_aftercare","亲密后的交流","描写成年角色事后的关怀、情感交流及关系变化，不描写具体性行为。"]];
-const conflictModes=[["conflict_boundary","边界冲突","描写角色发现自身边界受到侵犯时的反应、选择及后续影响，不将侵犯行为浪漫化或色情化。"],["conflict_privacy","隐私危机","描写角色发现隐私遭侵犯后的调查、应对及信任危机。"],["conflict_pressure","心理博弈","描写角色面对外部压力时如何辨认风险、保持自主判断并作出选择。"],["conflict_recovery","创伤与修复","严肃描写角色经历伤害后的情绪、支持与恢复过程，不重现露骨伤害细节。"]];
-const extraModes=[...specialModes,...adultModes,...conflictModes];
-const modeLabels={...ordinaryModeLabels,...Object.fromEntries(extraModes.map(([id,label])=>[id,label]))};
-for(const [id,,prompt] of extraModes)modes[id]=prompt+'。保持非露骨叙事，尊重角色的自主意愿与边界，不描写性行为。';
-function fillModeOptions(select){select.replaceChildren();for(const [label,entries] of [['常规小剧场',Object.entries(ordinaryModeLabels).filter(([id])=>id!=='component')],['特别小剧场（非露骨版）',specialModes.map(([id,label])=>[id,label])],['成人情感（非露骨）',adultModes.map(([id,label])=>[id,label])],['冲突与边界',conflictModes.map(([id,label])=>[id,label])],['外置组件',[['component',ordinaryModeLabels.component]]]]){const group=el('optgroup');group.label=label;for(const [id,name] of entries){const option=el('option','',name);option.value=id;group.append(option);}select.append(group);}select.value=modeLabels[conf().mode]?conf().mode:'inner';}
 const defaults={enabled:true,auto:false,mode:'inner',provider:'host',apiTransport:'native',allowHttp:false,url:'',key:'',model:'',stream:true,uiTheme:'light',readingFontSize:14,ballVisible:true,ballHalfHide:true,retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:8192,temperature:0.8,history:6,bodyTag:'content',bodyFallback:true,exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
 let generationTarget=null,active=true,busy=false,observer,frame=0,pending=null,timer=0,controller=null,preview='',runningKey='',undo=null,events=[],lastPrompt='',session=0;
 const ctx=()=>window.SillyTavern?.getContext?.();
@@ -178,10 +170,12 @@ function parseImport(raw,name){
  if(!result.length)throw Error('未找到可导入的提示词或组件');
  return result;
 }
+function isImportedComponent(x){return x?.category==='imported'||String(x?.id||'').startsWith('import-');}
+function renderLibraryGroups(p){const all=Array.isArray(conf().components)?conf().components:[];const lib=p.querySelector('.at-library-json'),imported=p.querySelector('.at-imported-library-json'),count=p.querySelector('.at-imported-count');if(lib)lib.value=JSON.stringify(all.filter(x=>!isImportedComponent(x)),null,2);if(imported)imported.value=JSON.stringify(all.filter(isImportedComponent),null,2);if(count)count.textContent='已导入 '+all.filter(isImportedComponent).length+' 项';}
 function refreshImportFields(){
  const p=document.getElementById('at-unified-settings');if(!p)return;
  for(const key of ['prompt','presetText','componentId']){const n=p.querySelector('[data-at-setting="'+key+'"]');if(n)n.value=conf()[key]||'';}
- const lib=p.querySelector('.at-library-json');if(lib)lib.value=JSON.stringify(conf().components,null,2);
+ renderLibraryGroups(p);
 }
 function readImportFile(file){
  return new Promise((resolve,reject)=>{
@@ -208,7 +202,7 @@ function openImport(){
  pickerText.append(el('strong','','选择 JSON / TXT 文件'),el('small','','支持 UTF-8 编码，可多选或拖放文件'));
  picker.append(pickerIcon,pickerText);
  const selected=el('div','at-import-selected','尚未选择文件');
- const dest=el('select','text_pole at-import-target');for(const [v,t] of [['library','添加到组件库（保留已有组件）'],['prompt','追加到自定义任务指令'],['presetText','追加到预设提示词']]){const o=el('option','',t);o.value=v;dest.append(o);}
+ const dest=el('select','text_pole at-import-target');for(const [v,t] of [['library','添加到导入小剧场分组（保留已有组件）'],['prompt','追加到自定义任务指令'],['presetText','追加到预设提示词']]){const o=el('option','',t);o.value=v;dest.append(o);}
  const targetLabel=el('label','at-import-target-label');targetLabel.append(el('span','','导入到'),dest);
  const info=el('div','at-import-info','选择文件后会显示识别结果');
  const previewBox=el('pre','at-import-preview');
@@ -223,10 +217,10 @@ function openImport(){
    const added=staged.map(x=>{
     let id;do{id='import-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));}while(ids.has(id));ids.add(id);
     let name=x.name,n=2;while(names.has(name))name=x.name+' ('+n+++')';names.add(name);
-    return {...x,id,name};
+    return {...x,id,name,category:'imported'};
    });
    s.components=[...list,...added];
-   if(!s.componentId&&added.length)s.componentId=added[0].id;
+   // Imported templates are not automatically activated.
   }else if(target==='prompt'||target==='presetText'){
    const added=staged.map(x=>x.prompt).join('\n\n');
    s[target]=[s[target],added].filter(Boolean).join('\n\n');
@@ -307,20 +301,24 @@ function cycleUITheme(){const modes=['tavern','light','dark'];conf().uiTheme=mod
 function settingsUI(){
  const host=document.querySelector('#extensions_settings2,#extensions_settings');if(!host||document.getElementById('at-unified-settings'))return;
  const p=el('div','inline-drawer');p.id='at-unified-settings';const h=el('div','inline-drawer-toggle inline-drawer-header');h.append(el('b','','余韵 · 正文后小剧场'),el('div','inline-drawer-icon fa-solid fa-circle-chevron-down down'));const b=el('div','inline-drawer-content');applyUITheme(b);b.style.display='none';
- field(b,'界面主题','uiTheme','select',{tavern:'跟随酒馆',light:'浅色',dark:'深色'}).addEventListener('change',()=>document.querySelectorAll('.at-ui').forEach(applyUITheme));const fontField=field(b,'阅读字号（10–28 px）','readingFontSize','number');fontField.min='10';fontField.max='28';fontField.step='1';field(b,'显示悬浮球（关闭后从魔法棒进入）','ballVisible','checkbox');field(b,'悬浮球贴边自动半隐藏','ballHalfHide','checkbox');field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');const modeField=field(b,'演绎模式','mode','select',modeLabels);fillModeOptions(modeField);
+ field(b,'界面主题','uiTheme','select',{tavern:'跟随酒馆',light:'浅色',dark:'深色'}).addEventListener('change',()=>document.querySelectorAll('.at-ui').forEach(applyUITheme));const fontField=field(b,'阅读字号（10–28 px）','readingFontSize','number');fontField.min='10';fontField.max='28';fontField.step='1';field(b,'显示悬浮球（关闭后从魔法棒进入）','ballVisible','checkbox');field(b,'悬浮球贴边自动半隐藏','ballHalfHide','checkbox');field(b,'启用插件','enabled','checkbox');field(b,'自动生成（每楼额外一次 API 请求）','auto','checkbox');field(b,'演绎模式','mode','select',{inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'});
  field(b,'连接方式','provider','select',{host:'酒馆当前 API',external:'独立 OpenAI 兼容 API'});field(b,'请求方式','apiTransport','select',{native:'酒馆原生后端转发（推荐）',direct:'浏览器直连'});field(b,'允许 HTTP（明文传输，仅可信服务）','allowHttp','checkbox');field(b,'自定义 API 地址（含 /v1）','url');field(b,'API Key（仅保存在酒馆设置）','key','password');field(b,'模型','model');
  const modelList=el('select','text_pole');modelList.hidden=true;modelList.onchange=()=>{conf().model=modelList.value;save();b.querySelector('[data-at-model]')?.setAttribute('value',modelList.value);};
  const modelField=[...b.querySelectorAll('.at-field input')].at(-1);if(modelField)modelField.dataset.atModel='1';
  b.append(button('连接 / 获取模型列表',async()=>{try{const s=conf(),signal=AbortSignal.timeout(20000),r=s.apiTransport==='direct'?await fetch(endpoint(s,true),{headers:headers(s),credentials:'omit',redirect:'error',signal}):await nativeApiFetch(s,'status',{},signal);if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(data?.error)throw Error('连接失败，请检查接口、密钥和酒馆后端日志');const ids=extractModelIds(data);if(!ids.length)throw Error('未返回模型列表，可手动输入模型');modelList.replaceChildren(...ids.map(id=>{const o=el('option','',id);o.value=id;return o;}));modelList.hidden=false;if(!ids.includes(s.model)){s.model=ids[0];if(modelField)modelField.value=s.model;save();}modelList.value=s.model;modelList.onchange=()=>{conf().model=modelList.value;if(modelField)modelField.value=modelList.value;save();};say('success','已取得 '+ids.length+' 个模型');}catch(e){say('error',e.message);}}),modelList);
  field(b,'独立 API 输出方式','stream','select',{'true':'流式输出','false':'非流式输出'});field(b,'独立 API 重试次数（0–10）','retries','number');field(b,'读取所有可见历史（独立 API）','historyVisible','checkbox');field(b,'锚点注入位置','anchorPosition','select',{start:'楼层开头',end:'楼层末尾',before:'锚点之前',after:'锚点之后'});field(b,'锚点原文（前后插入时填写）','anchorText','textarea');const tokenField=field(b,'生成 Token 上限（含推理，64–32768）','tokens','number');tokenField.min='64';tokenField.max='32768';tokenField.step='1';b.append(el('small','','推理模型建议 8192–16384；实际支持上限取决于服务。提高预算可能增加费用，不自动重复请求。'));field(b,'温度','temperature','number');field(b,'读取最近楼数（独立 API）','history','number');field(b,'正文标签名（留空读取全文）','bodyTag');field(b,'找不到正文标签时读取清理后的全文','bodyFallback','checkbox');field(b,'历史排除标签，每行一个','exclude','textarea');field(b,'生成结果排除标签','outputExclude','textarea');field(b,'自定义任务指令','prompt','textarea');field(b,'附加预设提示词（手动粘贴）','presetText','textarea');field(b,'选用的世界书名称，每行一个（读取未禁用条目）','worldbooks','textarea');field(b,'注入后统一文末 StatusPlaceHolderImpl 标记','normalizeMarker','checkbox');
- const library=el('textarea','text_pole at-library-json');library.rows=5;library.value=JSON.stringify(conf().components,null,2);
- b.append(button('导入 JSON / TXT 文件',openImport),el('small','','组件库 JSON：每项包含 id、name、prompt、scope（global/character/preset）、binding。'),library,button('保存组件库',()=>{try{const a=JSON.parse(library.value);if(!Array.isArray(a)||a.some(x=>!x||typeof x.id!=='string'||typeof x.prompt!=='string'))throw Error('组件格式无效');conf().components=a;save();say('success','组件库已保存');}catch(e){say('error',e.message);}}));
+ const library=el('textarea','text_pole at-library-json');library.rows=5;
+ const imported=el('textarea','text_pole at-imported-library-json');imported.rows=6;
+ const importGroup=el('details','at-settings-group at-imported-group');importGroup.append(el('summary','','导入小剧场'),el('small','at-imported-count'),button('导入 JSON / TXT 文件',openImport),el('small','','新导入的组件单独保存在此分组，不会自动启用。'),imported);
+ function saveLibraryGroup(isImported){try{const editor=isImported?imported:library;const parsed=JSON.parse(editor.value);if(!Array.isArray(parsed)||parsed.some(x=>!x||typeof x.id!=='string'||!x.id.trim()||typeof x.prompt!=='string'))throw Error('组件格式无效');const other=conf().components.filter(x=>isImportedComponent(x)!==isImported);const list=parsed.map(x=>({...x,category:isImported?'imported':'custom'}));if(!isImported&&list.some(x=>String(x.id).startsWith('import-')))throw Error('导入组件请在导入分组中管理');const combined=[...other,...list];if(new Set(combined.map(x=>x.id)).size!==combined.length)throw Error('组件 ID 重复');conf().components=combined;if(conf().componentId&&!combined.some(x=>x.id===conf().componentId))conf().componentId='';save();refreshImportFields();schedule();say('success','组件分组已保存');}catch(e){say('error',e.message);}}
+ importGroup.append(button('保存导入分组',()=>saveLibraryGroup(true)));
+ b.append(el('small','','自定义组件库 JSON：每项包含 id、name、prompt、scope（global/character/preset）、binding。'),library,button('保存组件库',()=>saveLibraryGroup(false)));
  field(b,'当前组件 ID（留空不使用）','componentId');b.append(button('打开综合工作台',()=>workspace.open(latest(ctx()))));
  b.append(button('后台日志',openDiagnostics));b.append(button('查看本次提示词',()=>{const dlg=el('dialog','at-log'),pre=el('pre','',lastPrompt||'尚未生成');applyUITheme(dlg);dlg.append(pre,button('关闭',()=>dlg.close()));dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();}),el('small','','默认独立显示、不写入主线。独立 API 会把选定的正文、角色资料及世界书发往你配置的服务。历史结果存于当前浏览器。注入需要手动确认。'));
  const groups=[['基础与界面',['uiTheme','readingFontSize','ballVisible','ballHalfHide','enabled','auto','mode']],['运行设置',['provider','apiTransport','allowHttp','url','key','model','stream','retries','tokens','temperature']],['上下文与资源',['historyVisible','history','bodyTag','bodyFallback','exclude','outputExclude','prompt','presetText','worldbooks','componentId']],['注入设置',['anchorPosition','anchorText','normalizeMarker']]];
  const buckets=new Map();for(const [name,keys] of groups){const details=el('details','at-settings-group'),summary=el('summary','',name);details.append(summary);buckets.set(details,keys);}
  const fields=[...b.children];let current=[...buckets.keys()][0];for(const node of fields){const key=node.querySelector('[data-at-setting]')?.dataset.atSetting;const found=[...buckets].find(([,keys])=>keys.includes(key));if(found)current=found[0];current.append(node);}
- b.append(...buckets.keys());p.append(h,b);host.append(p);
+ b.append(...buckets.keys(),importGroup);p.append(h,b);host.append(p);renderLibraryGroups(p);
 }
 let selectedFloor=null, floatingOpen=false, followLatest=true;
 const DOCK_KEY='stAfterTheater.dock.v1';
@@ -368,7 +366,7 @@ function openHistory(){
  const dlg=el('section','at-history-dialog');dlg.id='at-history-dialog';applyUITheme(dlg);dlg.setAttribute('role','dialog');dlg.setAttribute('aria-label','历史小剧场');
  const head=el('header','at-ws-head');head.append(el('strong','','历史小剧场'),button('返回',()=>closeHistory()),fontControls());
  const search=el('input','text_pole');search.placeholder='搜索楼层、类型或正文';const list=el('div','at-history-list'),foot=el('div','at-ws-footer');let page=0;const pageSize=15;
- const labels=modeLabels;
+ const labels={inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'};
  function renderHistory(){if(chatKey(ctx())!==chat){closeHistory(false);return;}const q=search.value.trim().toLowerCase();const rows=[];for(const [key,entry] of Object.entries(read())){let k;try{k=JSON.parse(key);}catch{continue;}if(!Array.isArray(k)||k[0]!==chat||!entry?.text)continue;for(const [v,item] of [entry,...(entry.versions||[])].entries()){const label='第 '+(k[1]+1)+' 楼 · '+(labels[item.mode]||item.mode||'小剧场');if(q&&!(label+' '+item.text).toLowerCase().includes(q))continue;rows.push({key,k,item,v,label});}}rows.sort((a,b)=>b.item.time-a.item.time);page=Math.min(page,Math.max(0,Math.ceil(rows.length/pageSize)-1));list.replaceChildren();for(const row of rows.slice(page*pageSize,(page+1)*pageSize)){const valid=keyOf(ctx(),row.k[1])===row.key;const card=el('details','at-ws-group'),summary=el('summary','',row.label+(row.v?' · 旧版本':'')+(valid?'':' · 已失效'));const body=el('div','at-history-content');body.append(el('small','',new Date(row.item.time).toLocaleString()),el('div','at-history-text',row.item.text));const actions=el('div','at-ws-actions');actions.append(button('复制',async()=>{try{await navigator.clipboard.writeText(row.item.text);say('success','已复制');}catch{say('warning','请长按文本复制');}}));if(valid)actions.append(button('定位楼层',()=>{selectedFloor=row.k[1];followLatest=false;closeHistory();document.querySelector('#chat .mes[mesid="'+row.k[1]+'"]')?.scrollIntoView({block:'center'});}));actions.append(button('删除',()=>{if(!confirm('删除此版本？'))return;const current=read()[row.key];if(!current)return;const all=[current,...(current.versions||[])];if(all[row.v]?.time!==row.item.time||all[row.v]?.text!==row.item.text){renderHistory();return;}all.splice(row.v,1);if(all.length){const [first,...rest]=all;write(row.key,{...first,versions:rest.map(({text,time,mode})=>({text,time,mode}))});}else write(row.key,null);renderHistory();schedule();}));body.append(actions);card.append(summary,body);list.append(card);}if(!rows.length)list.append(el('small','','暂无匹配记录'));foot.replaceChildren(button('上一页',()=>{if(page>0){page--;renderHistory();}}),el('span','',(page+1)+' / '+Math.max(1,Math.ceil(rows.length/pageSize))),button('下一页',()=>{if((page+1)*pageSize<rows.length){page++;renderHistory();}}),button('刷新',renderHistory));}
  search.addEventListener('input',()=>{page=0;list.scrollTop=0;renderHistory();});list.tabIndex=0;list.setAttribute('aria-label','历史小剧场内容，可上下滚动');list.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});list.addEventListener('touchmove',e=>e.stopPropagation(),{passive:true});list.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});const searchTools=el('div','at-history-search-tools');searchTools.append(search);dlg.append(head,searchTools,list,foot);const root=floatingUI();floatingOpen=false;root.querySelector('.at-floating-window').hidden=true;root.append(dlg);schedule();renderHistory();
 }
@@ -380,7 +378,7 @@ function floatingUI(){
  const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收起',()=>{floatingOpen=false;schedule();}),fontControls());tools.append(button('主题',cycleUITheme),button('历史',openHistory),button('日志',openDiagnostics),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收纳',toggleBall));head.append(titleRow,tools);
  const controls=el('div','at-floating-controls');
  const floor=el('select','text_pole at-floor-select');floor.setAttribute('aria-label','选择聊天楼层');floor.onchange=()=>{followLatest=floor.value==='latest';selectedFloor=followLatest?null:Number(floor.value);schedule();};
- const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');fillModeOptions(mode);mode.onchange=()=>{conf().mode=mode.value;const setting=document.querySelector('[data-at-setting="mode"]');if(setting)setting.value=mode.value;save();schedule();};
+ const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');for(const [v,t] of Object.entries({inner:'内心独白',backstage:'幕后花絮',parallel:'平行世界',comment:'角色吐槽',component:'外置组件'})){const o=el('option','',t);o.value=v;mode.append(o);}mode.onchange=()=>{conf().mode=mode.value;save();schedule();};
  controls.append(floor,mode);
  const status=el('div','at-floating-status'),result=el('div','at-result'),actions=el('div','at-actions');
  const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,streamControls(),status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
@@ -399,7 +397,7 @@ function floatingUI(){
 }
 function render(){
  frame=0;if(!active)return;settingsUI();ensureWandEntry();
- const c=ctx(),s=conf(),last=latest(c);
+ const c=ctx(),s=conf(),last=latest(c);if(!Object.hasOwn(modes,s.mode)){s.mode='inner';save();}
  document.querySelectorAll('#chat .at-unified-panel').forEach(n=>n.remove());
  const existing=document.getElementById('at-floating-root');
  if(!chatKey(c)){if(existing)removeFloating();return;}
@@ -415,7 +413,7 @@ function render(){
   floor.dataset.sig=floorSig;const latestOption=el('option','','跟随最新楼层');latestOption.value='latest';
   floor.replaceChildren(latestOption,...eligibleFloors.map(n=>{const o=el('option','', '第 '+(n+1)+' 楼 · '+(c.chat[n].name||'Char')+(data[keyOf(c,n)]?' · 已生成':''));o.value=String(n);return o;}));
  }
- floor.value=followLatest?'latest':String(selectedFloor);mode.value=modeLabels[s.mode]?s.mode:'inner';mode.disabled=busy;
+ floor.value=followLatest?'latest':String(selectedFloor);mode.value=s.mode;mode.disabled=busy;
  const statusText=!s.enabled?'插件已关闭 · 历史仍可查看':i<0?'未识别到有效正文，请检查正文标签及排除设置':('第 '+(i+1)+' 楼'+(running?' · 生成中':entry?' · 已生成':' · 未生成')+(s.auto?' · 自动生成已开启':' · 自动生成已关闭')+(s.provider==='host'?(i!==last?' · 历史楼层请使用独立 API':' · 酒馆 API 与主线共用生成状态'):' · 独立 API，可继续聊天'));
  if(status.textContent!==statusText)status.textContent=statusText;
  const resultText=running?(preview||(s.provider==='external'&&!s.stream?'非流式生成中，完成后显示全部正文…':'正在生成…')):entry?.text||'点击生成小剧场，结果将在此显示，不占用正文空间。';

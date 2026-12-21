@@ -341,3 +341,5 @@
 #at-floating-root.at-ui .at-font-corner .at-font-slider{flex:1 1 68px!important;min-width:45px!important}
 #at-floating-root.at-ui .at-header-title>strong{flex:1 1 85px!important}
 @container (max-width:330px){#at-floating-root.at-ui .at-font-corner>.at-font-summary{padding:4px 5px!important}#at-floating-root.at-ui .at-header-title{gap:4px!important}}
+
+#at-unified-settings .at-imported-group>.at-imported-count,#at-unified-settings .at-imported-group>small{padding:6px 10px}#at-unified-settings .at-imported-library-json{resize:vertical;min-height:90px}
