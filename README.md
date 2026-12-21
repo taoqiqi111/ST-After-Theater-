@@ -1,4 +1,4 @@
-# 余韵 · 综合工具箱 v3.0.0-beta.27
+# 余韵 · 综合工具箱 v3.0.0-beta.28
 
 适配目标：SillyTavern 1.19.0。安装扩展时粘贴：
 https://github.com/taoqiqi111/ST-After-Theater-
@@ -106,3 +106,6 @@ https://github.com/taoqiqi111/ST-After-Theater-
 
 ## v3.0.0-beta.27
 交换主窗口标题行「收起」与下方工具栏「收纳」的位置，避免顶部通知遮挡收起按钮；保留各自原有行为，其他功能不变。未实机测试。
+
+## v3.0.0-beta.28
+修复预设读取：优先 getCompletionPresetByName，其次按名称匹配 getPresetList，旧版回退 getPresetSettings。重做来源选择器布局、条目搜索、当前结果全选、折叠预览与固定底部确认。未实机测试。
