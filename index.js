@@ -10,7 +10,7 @@ import { applyAnchorInsertions } from './lib/anchor-insertion.js';
 import { createWorkspace, TASKS, snapshotHistory, sameHistory } from './lib/workspace.js';
 const ID='stAfterTheaterUnified', STORE='stAfterTheater.v2';
 const modes={inner:'以角色第一人称写出未说出口的内心独白。',backstage:'从幕后视角演绎轻松花絮。',parallel:'创作与主线独立的假设分支。',comment:'以角色口吻评论本楼情节。',component:'按照组件任务指令生成所需组件。'};
-const defaults={enabled:true,auto:false,mode:'inner',provider:'host',apiTransport:'native',allowHttp:false,url:'',key:'',model:'',stream:true,uiTheme:'light',readingFontSize:14,ballVisible:true,ballHalfHide:true,retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:8192,temperature:0.8,history:6,bodyTag:'content',bodyFallback:true,exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:''};
+const defaults={enabled:true,auto:false,mode:'inner',provider:'host',apiTransport:'native',allowHttp:false,url:'',key:'',model:'',stream:true,uiTheme:'light',readingFontSize:14,ballVisible:true,ballHalfHide:true,retries:2,historyVisible:false,anchorPosition:'end',anchorText:'',tokens:8192,temperature:0.8,history:6,bodyTag:'content',bodyFallback:true,exclude:'think\nstatus\nsummary\n水印',outputExclude:'think',prompt:'',components:[],componentId:'',normalizeMarker:false,worldbooks:'',presetText:'',promptDrafts:[]};
 let generationTarget=null,active=true,busy=false,observer,frame=0,pending=null,timer=0,controller=null,preview='',runningKey='',undo=null,events=[],lastPrompt='',session=0;
 const ctx=()=>window.SillyTavern?.getContext?.();
 const conf=()=>{const c=ctx();if(!c?.extensionSettings)return {...defaults};const s=c.extensionSettings[ID]??={};for(const [k,v] of Object.entries(defaults))if(s[k]===undefined)s[k]=structuredClone(v);return s;};
@@ -67,6 +67,7 @@ async function requestExternalOnce(s,messages,signal,onDelta){
  if(mime.includes('event-stream')||mime.includes('ndjson')||(s.stream&&!mime.includes('json')&&!mime.includes('html')))return readOpenAiStream(response,(_,text)=>onDelta(text),stats=>log('info','流式统计','事件 '+stats.events+' · 无效帧 '+stats.invalid+' · 推理帧 '+stats.reasoning+' · 正文 '+stats.chars+' 字符 · 结束原因 '+(stats.finish||'无')+' · DONE '+stats.doneMarker));
  let data;try{data=await response.json();}catch{throw Error('RESPONSE_JSON_INVALID');}
  if(data?.error)throw Error('API 返回错误：'+explainError(data.error));
+ const choiceMeta=data?.choices?.[0];if(/^(content_filter|safety)$/i.test(String(choiceMeta?.finish_reason||'')))throw Error('CONTENT_FILTERED');if(choiceMeta?.message?.refusal)throw Error('MODEL_REFUSAL');
  const text=extractStreamDelta(data);log('info','响应解析','JSON 正文 '+text.length+' 字符');if(!text.trim()){const choice=data?.choices?.[0];if(choice?.message?.reasoning_content||choice?.message?.reasoning)throw Error(choice.finish_reason==='length'?'STREAM_REASONING_LIMIT':'STREAM_REASONING_ONLY');throw Error('STREAM_EMPTY');}return text;
 }
 async function generate(i,automatic=false){
@@ -298,6 +299,16 @@ function streamControls(){const box=el('div','at-stream-controls'),row=el('div',
 function fontControls(){const row=el('div','at-font-controls'),slider=el('input','at-font-slider'),value=el('span','at-font-value',readingFontSize()+' px');slider.type='range';slider.min='10';slider.max='28';slider.step='1';slider.value=String(readingFontSize());slider.setAttribute('aria-label','小剧场正文字号');slider.addEventListener('input',()=>changeReadingFont(slider.value));const minus=button('A−',()=>changeReadingFont(readingFontSize()-1)),plus=button('A+',()=>changeReadingFont(readingFontSize()+1));minus.setAttribute('aria-label','缩小正文');plus.setAttribute('aria-label','放大正文');row.append(minus,slider,value,plus,button('重置',()=>changeReadingFont(14)));const panel=el('details','at-font-fold at-font-corner'),summary=el('summary','at-font-summary');summary.title='字体调整';summary.setAttribute('aria-label','字体调整');summary.append(el('span','at-font-title','Aa'),el('span','at-font-value',readingFontSize()+' px'));panel.append(summary,row);return panel;}
 function applyUITheme(node){if(!node)return;node.classList.remove('at-theme-dark','at-theme-light','at-theme-tavern');const mode=conf().uiTheme;node.classList.add('at-theme-'+(['dark','light','tavern'].includes(mode)?mode:'tavern'));node.classList.add('at-ui');applyReadingFont(node);}
 function cycleUITheme(){const modes=['tavern','light','dark'];conf().uiTheme=modes[(modes.indexOf(conf().uiTheme)+1)%modes.length];save();document.querySelectorAll('.at-ui').forEach(applyUITheme);const input=document.querySelector('[data-at-setting="uiTheme"]');if(input)input.value=conf().uiTheme;}
+function promptDraftGroup(){
+ const group=el('details','at-settings-group at-prompt-drafts'),select=el('select','text_pole'),name=el('input','text_pole'),body=el('textarea','text_pole');name.placeholder='预设名称';name.maxLength=80;body.placeholder='在这里编辑普通写作任务、文风或格式的提示词草稿';body.rows=5;body.maxLength=20000;let selected='';
+ const list=()=>Array.isArray(conf().promptDrafts)?conf().promptDrafts:[];
+ function refresh(id=''){select.replaceChildren();const blank=el('option','','新建草稿');blank.value='';select.append(blank);for(const item of list()){const o=el('option','',item.name);o.value=item.id;select.append(o);}selected=list().some(x=>x.id===id)?id:'';select.value=selected;const item=list().find(x=>x.id===selected);name.value=item?.name||'';body.value=item?.text||'';}
+ select.onchange=()=>refresh(select.value);
+ const saveDraft=button('保存草稿',()=>{const n=name.value.trim(),text=body.value.trim();if(!n||!text){say('warning','请填写草稿名称及内容');return;}const a=list();if(!selected&&a.length>=50){say('warning','草稿最多保存 50 项');return;}const id=selected||('draft-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)));conf().promptDrafts=[...a.filter(x=>x.id!==id),{id,name:n,text}];save();refresh(id);say('success','草稿已保存');});
+ const removeDraft=button('删除草稿',()=>{if(!selected||!confirm('删除当前草稿？'))return;conf().promptDrafts=list().filter(x=>x.id!==selected);save();refresh();say('success','草稿已删除');});
+ const copyDraft=button('复制草稿',async()=>{if(!body.value.trim())return;try{await navigator.clipboard.writeText(body.value);say('success','草稿已复制');}catch{body.focus();body.select();say('warning','请手动复制选中文本');}});
+ group.append(el('summary','','高级提示词 · 草稿管理'),el('small','','仅本地保存普通提示词草稿，默认折叠，不自动发送至模型，不改变现有请求或审核机制。'),select,name,body,saveDraft,copyDraft,removeDraft);refresh();return group;
+}
 function settingsUI(){
  const host=document.querySelector('#extensions_settings2,#extensions_settings');if(!host||document.getElementById('at-unified-settings'))return;
  const p=el('div','inline-drawer');p.id='at-unified-settings';const h=el('div','inline-drawer-toggle inline-drawer-header');h.append(el('b','','余韵 · 正文后小剧场'),el('div','inline-drawer-icon fa-solid fa-circle-chevron-down down'));const b=el('div','inline-drawer-content');applyUITheme(b);b.style.display='none';
@@ -318,7 +329,7 @@ function settingsUI(){
  const groups=[['基础与界面',['uiTheme','readingFontSize','ballVisible','ballHalfHide','enabled','auto','mode']],['运行设置',['provider','apiTransport','allowHttp','url','key','model','stream','retries','tokens','temperature']],['上下文与资源',['historyVisible','history','bodyTag','bodyFallback','exclude','outputExclude','prompt','presetText','worldbooks','componentId']],['注入设置',['anchorPosition','anchorText','normalizeMarker']]];
  const buckets=new Map();for(const [name,keys] of groups){const details=el('details','at-settings-group'),summary=el('summary','',name);details.append(summary);buckets.set(details,keys);}
  const fields=[...b.children];let current=[...buckets.keys()][0];for(const node of fields){const key=node.querySelector('[data-at-setting]')?.dataset.atSetting;const found=[...buckets].find(([,keys])=>keys.includes(key));if(found)current=found[0];current.append(node);}
- b.append(...buckets.keys(),importGroup);p.append(h,b);host.append(p);renderLibraryGroups(p);
+ b.append(...buckets.keys(),importGroup,promptDraftGroup());p.append(h,b);host.append(p);renderLibraryGroups(p);
 }
 let selectedFloor=null, floatingOpen=false, followLatest=true;
 const DOCK_KEY='stAfterTheater.dock.v1';
