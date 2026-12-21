@@ -343,3 +343,5 @@
 @container (max-width:330px){#at-floating-root.at-ui .at-font-corner>.at-font-summary{padding:4px 5px!important}#at-floating-root.at-ui .at-header-title{gap:4px!important}}
 
 #at-unified-settings .at-imported-group>.at-imported-count,#at-unified-settings .at-imported-group>small{padding:6px 10px}#at-unified-settings .at-imported-library-json{resize:vertical;min-height:90px}
+
+.at-source-picker .at-source-rows{display:flex;flex-direction:column;gap:4px;min-height:0;max-height:30vh;overflow-y:auto;overscroll-behavior:contain}.at-source-picker .at-source-row{display:flex!important;align-items:center!important;gap:8px!important;padding:6px 8px!important;border:1px solid var(--esg-border);border-radius:6px;min-width:0;overflow-wrap:anywhere}.at-source-picker .at-source-row input{flex:none!important}.at-source-picker .at-source-row span{flex:1;min-width:0}.at-source-picker .at-import-preview{max-height:26vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}#at-unified-settings .at-style-group>small{padding:6px 10px}
