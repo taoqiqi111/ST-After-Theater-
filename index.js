@@ -45,6 +45,18 @@ function syncModeSelect(select,c,s){
  const value=s.mode==='component'&&componentFor(c,s)?'component:'+s.componentId:s.mode;
  select.value=Array.from(select.options).some(o=>o.value===value)?value:'inner';select.disabled=busy;
 }
+function availableTheaterGroups(c,s){return groupModes((s.components||[]).filter(x=>componentAvailable(c,x)),builtinLabels).filter(([,items])=>items.length);}
+function syncHomeModeSelect(group,mode,c,s){
+ const groups=availableTheaterGroups(c,s),current=s.mode==='component'&&componentFor(c,s)?'component:'+s.componentId:s.mode;
+ const activeGroup=groups.find(([,items])=>items.some(([v])=>v===current))||groups[0];
+ if(!activeGroup)return;
+ const groupSig=JSON.stringify(groups.map(([name])=>name));
+ if(group.dataset.sig!==groupSig){group.dataset.sig=groupSig;group.replaceChildren();for(const [name] of groups){const option=el('option','',name);option.value=name;group.append(option);}}
+ group.value=activeGroup[0];group.disabled=busy;
+ const items=activeGroup[1],sig=JSON.stringify(items);
+ if(mode.dataset.modeSig!==sig){mode.dataset.modeSig=sig;mode.replaceChildren();for(const [value,label] of items){const option=el('option','',label);option.value=value;mode.append(option);}}
+ mode.value=items.some(([value])=>value===current)?current:items[0][0];mode.disabled=busy;
+}
 function selectTheaterMode(value){
  if(busy)return;const s=conf(),c=ctx();
  if(value.startsWith('component:')){const id=value.slice(10);if(!(s.components||[]).some(x=>x.id===id&&componentAvailable(c,x)))return;s.mode='component';s.componentId=id;}
@@ -229,28 +241,12 @@ function readImportFile(file){
   reader.readAsText(file,'UTF-8');
  });
 }
-const CARD_ARCHIVE_KEY='stAfterTheater.cardArchive.v1';
-function readCardArchives(){try{const data=JSON.parse(localStorage.getItem(CARD_ARCHIVE_KEY)||'[]');return Array.isArray(data)?data:[];}catch{return [];}}
-function writeCardArchives(books){localStorage.setItem(CARD_ARCHIVE_KEY,JSON.stringify(books));}
-function refreshCardArchives(){
- const group=document.getElementById('at-card-archive-list');if(!group)return;
- const books=readCardArchives();group.replaceChildren();
- if(!books.length){group.append(el('small','','暂无角色卡资料'));return;}
- for(const book of books){
-  const details=el('details','at-settings-group'),summary=el('summary','',book.name+' · '+book.entries.length+' 项'),content=el('div','at-card-archive-content');
-  const meta=el('small','',book.filename+' · 原启用 '+book.entries.filter(x=>x.enabled).length+' 项');
-  details.append(summary,meta,content,button('删除此资料',()=>{if(!confirm('删除此角色卡资料？'))return;try{writeCardArchives(readCardArchives().filter(x=>x.id!==book.id));refreshCardArchives();}catch{say('error','本地存储更新失败');}}));
-  details.addEventListener('toggle',()=>{if(!details.open||content.childElementCount)return;for(const item of book.entries){const row=el('details','at-settings-group'),title=el('summary','',item.name+(item.enabled?'':'（原条目关闭）'));row.append(title);row.addEventListener('toggle',()=>{if(row.open&&row.childElementCount===1)row.append(el('pre','at-card-archive-text',item.text));});content.append(row);}});
-  group.append(details);
- }
-}
-function cardArchiveGroup(){const group=el('details','at-settings-group');group.append(el('summary','','角色卡世界书资料'),el('small','','只读资料库，保存在当前浏览器，不发送给生成模型。'),button('直接导入角色卡 JSON',openImport));const list=el('div','at-card-archive-list');list.id='at-card-archive-list';group.append(list);return group;}
 function openImport(){
  if(document.getElementById('at-import-dialog'))return;
  const dlg=el('dialog','at-import-dialog');dlg.id='at-import-dialog';applyUITheme(dlg);
  const head=el('div','at-import-head');
  const title=el('div','at-import-title');
- title.append(el('strong','','导入文件'),el('small','','组件库 · 提示词 · 角色卡资料'));
+ title.append(el('strong','','导入文件'),el('small','','组件库 · 提示词'));
  const close=button('关闭',()=>dlg.close());close.classList.add('st-esg-secondary-action','at-import-close');
  head.append(title,close);
  const input=el('input');input.type='file';input.accept='.json,.txt,application/json,text/plain';input.multiple=true;input.hidden=true;input.style.cssText='display:none!important;';
@@ -265,14 +261,9 @@ function openImport(){
  const targetLabel=el('label','at-import-target-label');targetLabel.append(el('span','','导入到'),dest);
  const info=el('div','at-import-info','选择文件后会显示识别结果');
  const previewBox=el('pre','at-import-preview');
- const itemList=el('div','at-source-rows at-file-items'),groupPicker=importGroupPicker();let staged=[],stagedCards=[],sequence=0;let selectedItems=new Set();dest.onchange=()=>{groupPicker.panel.hidden=dest.value!=='library';};const archiveOption=el('option','','保存至角色卡世界书资料库（只读）');archiveOption.value='cardArchive';
+ const itemList=el('div','at-source-rows at-file-items'),groupPicker=importGroupPicker();let staged=[],sequence=0;let selectedItems=new Set();dest.onchange=()=>{groupPicker.panel.hidden=dest.value!=='library';};
  const apply=button('确认导入',()=>{
   if(!selectedItems.size||busy)return;
-  if(stagedCards.length){
-   try{const existing=readCardArchives();let offset=0;const pickedBooks=stagedCards.map(book=>({...book,entries:book.entries.filter(()=>selectedItems.has(offset++))})).filter(book=>book.entries.length);const added=pickedBooks.map((book,i)=>({...book,id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+i+'-'+Math.random().toString(36).slice(2)}));writeCardArchives([...existing,...added]);refreshCardArchives();dlg.close();say('success','已保存 '+added.reduce((n,b)=>n+b.entries.length,0)+' 项角色卡资料');}
-   catch{info.textContent='保存失败：浏览器本地存储空间不足或不可用';}
-   return;
-  }
   const s=conf(),target=dest.value,picked=staged.filter((_,i)=>selectedItems.has(i));
   if(target==='library'){
    try{addImportedComponents(picked,'',groupPicker.value());}catch(e){info.textContent=e.message;return;}
@@ -286,32 +277,23 @@ function openImport(){
  apply.classList.add('st-esg-primary-action','at-import-confirm');
  apply.disabled=true;
  async function loadFiles(fileList){
-  const seq=++sequence,files=[...fileList];staged=[];stagedCards=[];selectedItems.clear();itemList.replaceChildren();dest.disabled=false;archiveOption.remove();groupPicker.panel.hidden=dest.value!=='library';apply.disabled=true;previewBox.textContent='';
+  const seq=++sequence,files=[...fileList];staged=[];selectedItems.clear();itemList.replaceChildren();dest.disabled=false;groupPicker.panel.hidden=dest.value!=='library';apply.disabled=true;previewBox.textContent='';
   if(!files.length)return;
   selected.textContent=files.map(f=>f.name).join('、');
   if(files.length>30){info.textContent='一次最多选择 30 个文件';return;}
   info.textContent='正在读取 '+files.length+' 个文件…';
-  const errors=[],items=[],cards=[];let totalChars=0;
+  const errors=[],items=[];let totalChars=0;
   for(const f of files){try{
    if(!/\.(json|txt)$/i.test(f.name))throw Error('仅支持 JSON / TXT');
    if(f.size>2*1024*1024)throw Error('单个文件不得超过 2 MB');
    const decoded=await readImportFile(f);
-   const archive=readCardArchive(decoded,f.name);if(archive){const size=archive.entries.reduce((n,x)=>n+x.text.length,0);if(totalChars+size>1000000||cards.reduce((n,x)=>n+x.entries.length,0)+archive.entries.length>500)throw Error('导入内容超过单次上限');totalChars+=size;cards.push(archive);continue;}
+   const archive=readCardArchive(decoded,f.name);if(archive)throw Error('此文件是角色卡内嵌世界书，不是可直接执行的小剧场模板；角色卡只读资料库入口已移除。');
    const parsed=parseImport(decoded,f.name);
    totalChars+=parsed.reduce((n,x)=>n+x.prompt.length,0);
    if(items.length+parsed.length>500||totalChars>1000000)throw Error('导入内容超过单次上限');
    items.push(...parsed.map(x=>({...x,source:f.name})));
   }catch(e){errors.push(f.name+'：'+e.message);}}
   if(seq!==sequence||!dlg.isConnected)return;
-  if(cards.length&&items.length){info.textContent='请将角色卡文件与普通组件文件分开导入。';return;}
-  if(cards.length){
-   stagedCards=cards;dest.append(archiveOption);dest.value='cardArchive';dest.disabled=true;groupPicker.panel.hidden=true;
-   const count=cards.reduce((n,b)=>n+b.entries.length,0),checks=[];
-   const update=()=>{info.textContent='角色卡资料 · 共 '+count+' 项 · 已选 '+selectedItems.size+' 项（只读保存）'+(errors.length?'；未能读取：\n'+errors.join('\n'):'');apply.disabled=!selectedItems.size;};
-   const tools=el('div','at-file-select-tools');tools.append(button('全选',()=>{checks.forEach((c,i)=>{c.checked=true;selectedItems.add(i);});update();}),button('取消全选',()=>{checks.forEach(c=>c.checked=false);selectedItems.clear();update();}));itemList.append(tools);
-   for(const book of cards){itemList.append(el('strong','at-file-group-name',book.name));for(const item of book.entries){const i=checks.length,check=el('input');check.type='checkbox';check.onchange=()=>{if(check.checked)selectedItems.add(i);else selectedItems.delete(i);update();};checks.push(check);itemList.append(importEntryRow(item,item.text,check));}}
-   update();return;
-  }
   staged=items;
   info.textContent='识别 '+items.length+' 项'+(errors.length?'；未能导入：\n'+errors.join('\n'):'');
   const updateSelection=()=>{const picked=items.filter((_,i)=>selectedItems.has(i));info.textContent='识别 '+items.length+' 项 · 已选 '+picked.length+' 项'+(errors.length?'；未能导入：\n'+errors.join('\n'):'');previewBox.textContent='';apply.disabled=!picked.length;};
@@ -437,7 +419,7 @@ function settingsUI(){
  const groups=[['基础与界面',['uiTheme','readingFontSize','ballVisible','ballHalfHide','enabled','auto','mode']],['运行设置',['provider','apiTransport','allowHttp','url','key','model','stream','retries','tokens','temperature']],['上下文与资源',['historyVisible','history','bodyTag','bodyFallback','exclude','outputExclude','prompt','presetText','worldbooks','componentId']],['注入设置',['anchorPosition','anchorText','normalizeMarker']]];
  const buckets=new Map();for(const [name,keys] of groups){const details=el('details','at-settings-group'),summary=el('summary','',name);details.append(summary);buckets.set(details,keys);}
  const fields=[...b.children];let current=[...buckets.keys()][0];for(const node of fields){const key=node.querySelector('[data-at-setting]')?.dataset.atSetting;const found=[...buckets].find(([,keys])=>keys.includes(key));if(found)current=found[0];current.append(node);}
- b.append(...buckets.keys(),stylePromptGroup(),importGroup,cardArchiveGroup(),promptDraftGroup());p.append(h,b);host.append(p);renderLibraryGroups(p);refreshCardArchives();
+ b.append(...buckets.keys(),stylePromptGroup(),importGroup,promptDraftGroup());p.append(h,b);host.append(p);renderLibraryGroups(p);
 }
 let selectedFloor=null, floatingOpen=false, followLatest=true;
 const DOCK_KEY='stAfterTheater.dock.v1';
@@ -497,8 +479,11 @@ function floatingUI(){
  const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收纳',toggleBall),fontControls());tools.append(button('历史',openHistory),button('日志',openDiagnostics),streamToggle(),button('收起',()=>{floatingOpen=false;schedule();}));head.append(titleRow,tools);
  const controls=el('div','at-floating-controls');
  const floor=el('select','text_pole at-floor-select');floor.setAttribute('aria-label','选择聊天楼层');floor.onchange=()=>{followLatest=floor.value==='latest';selectedFloor=followLatest?null:Number(floor.value);schedule();};
- const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');syncModeSelect(mode,ctx(),conf());mode.onchange=()=>selectTheaterMode(mode.value);
- controls.append(floor,mode);
+ const group=el('select','text_pole at-group-select'),mode=el('select','text_pole at-mode-select');group.setAttribute('aria-label','小剧场分组');mode.setAttribute('aria-label','演绎模式');
+ group.onchange=()=>{if(busy)return;const items=availableTheaterGroups(ctx(),conf()).find(([name])=>name===group.value)?.[1];if(items?.length){selectTheaterMode(items[0][0]);syncHomeModeSelect(group,mode,ctx(),conf());}};
+ mode.onchange=()=>{selectTheaterMode(mode.value);syncHomeModeSelect(group,mode,ctx(),conf());};
+ syncHomeModeSelect(group,mode,ctx(),conf());
+ controls.append(floor,group,mode);
  const status=el('div','at-floating-status'),result=el('div','at-result'),actions=el('div','at-actions');
  const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
  // Keep the workspace in the visual viewport, including mobile keyboard/rotation.
@@ -532,7 +517,7 @@ function render(){
   floor.dataset.sig=floorSig;const latestOption=el('option','','跟随最新楼层');latestOption.value='latest';
   floor.replaceChildren(latestOption,...eligibleFloors.map(n=>{const o=el('option','', '第 '+(n+1)+' 楼 · '+(c.chat[n].name||'Char')+(data[keyOf(c,n)]?' · 已生成':''));o.value=String(n);return o;}));
  }
- floor.value=followLatest?'latest':String(selectedFloor);syncModeSelect(mode,c,s);
+ floor.value=followLatest?'latest':String(selectedFloor);syncHomeModeSelect(win.querySelector('.at-group-select'),mode,c,s);
  const statusText=!s.enabled?'插件已关闭 · 历史仍可查看':i<0?'未识别到有效正文，请检查正文标签及排除设置':('第 '+(i+1)+' 楼'+(running?' · 生成中':entry?' · 已生成':' · 未生成')+(s.auto?' · 自动生成已开启':' · 自动生成已关闭')+(s.provider==='host'?(i!==last?' · 历史楼层请使用独立 API':' · 酒馆 API 与主线共用生成状态'):' · 独立 API，可继续聊天'));
  if(status.textContent!==statusText)status.textContent=statusText;
  const resultText=running?(preview||(s.provider==='external'&&!s.stream?'非流式生成中，完成后显示全部正文…':'正在生成…')):entry?.text||'点击生成小剧场，结果将在此显示，不占用正文空间。';
