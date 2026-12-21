@@ -1,6 +1,6 @@
 import { isGenerating } from '/script.js';
 import { groupModes } from './lib/mode-groups.js';
-import { readCardArchive } from './lib/card-archive.js';
+import { readCardArchive, selectArchiveEntries } from './lib/card-archive.js';
 import { world_names } from '/scripts/world-info.js';
 import { presetEntries, worldEntries, selectedText, readNamedPreset } from './lib/source-prompts.js';
 import { normalizeChatCompletionsUrl, normalizeModelsUrl, extractModelIds } from './lib/api-utils.js';
@@ -241,12 +241,31 @@ function readImportFile(file){
   reader.readAsText(file,'UTF-8');
  });
 }
+const CARD_ARCHIVE_KEY='stAfterTheater.cardArchive.v1';
+function readCardArchives(){const data=JSON.parse(localStorage.getItem(CARD_ARCHIVE_KEY)||'[]');if(!Array.isArray(data))throw Error('资料库格式异常');return data;}
+function writeCardArchives(books){localStorage.setItem(CARD_ARCHIVE_KEY,JSON.stringify(books));}
+function archivePanel(){
+ const panel=el('details','at-inline-archive'),title=el('summary','','已保存的角色卡资料'),list=el('div','at-inline-archive-list');
+ function refresh(){
+  list.replaceChildren();
+  try{
+   const books=readCardArchives();title.textContent='已保存的角色卡资料 · '+books.reduce((n,b)=>n+(b.entries?.length||0),0)+' 项';
+   if(!books.length)list.append(el('small','','暂无保存资料'));
+   for(const book of books){
+    const section=el('details','at-inline-archive-book');section.append(el('summary','',book.name+' · '+book.entries.length+' 项'));
+    section.addEventListener('toggle',()=>{if(!section.open||section.childElementCount>1)return;for(const item of book.entries){const detail=el('details','at-inline-archive-entry');detail.append(el('summary','',item.name+(item.enabled?'':'（原条目关闭）')));detail.addEventListener('toggle',()=>{if(detail.open&&detail.childElementCount===1)detail.append(el('pre','at-entry-content',item.text));});section.append(detail);}section.append(button('删除此份资料',()=>{if(!confirm('删除这份已保存的角色卡资料？'))return;try{writeCardArchives(readCardArchives().filter(b=>b.id!==book.id));refresh();}catch{say('error','资料库保存失败');}}));});
+    list.append(section);
+   }
+  }catch{list.append(el('small','','无法读取本地资料库，原数据未修改'));}
+ }
+ panel.append(title,list);refresh();return {panel,refresh};
+}
 function openImport(){
  if(document.getElementById('at-import-dialog'))return;
  const dlg=el('dialog','at-import-dialog');dlg.id='at-import-dialog';applyUITheme(dlg);
  const head=el('div','at-import-head');
  const title=el('div','at-import-title');
- title.append(el('strong','','导入文件'),el('small','','组件库 · 提示词'));
+ title.append(el('strong','','导入文件'),el('small','','组件库 · 提示词 · 角色卡资料'));
  const close=button('关闭',()=>dlg.close());close.classList.add('st-esg-secondary-action','at-import-close');
  head.append(title,close);
  const input=el('input');input.type='file';input.accept='.json,.txt,application/json,text/plain';input.multiple=true;input.hidden=true;input.style.cssText='display:none!important;';
@@ -261,9 +280,26 @@ function openImport(){
  const targetLabel=el('label','at-import-target-label');targetLabel.append(el('span','','导入到'),dest);
  const info=el('div','at-import-info','选择文件后会显示识别结果');
  const previewBox=el('pre','at-import-preview');
- const itemList=el('div','at-source-rows at-file-items'),groupPicker=importGroupPicker();let staged=[],sequence=0;let selectedItems=new Set();dest.onchange=()=>{groupPicker.panel.hidden=dest.value!=='library';};
+ const itemList=el('div','at-source-rows at-file-items'),groupPicker=importGroupPicker(),savedArchive=archivePanel();
+ let staged=[],cards=[],sequence=0;let selectedItems=new Set();
+ const archiveOption=el('option','','角色卡资料库（仅查看）');archiveOption.value='cardArchive';
+ function syncDestination(){groupPicker.panel.hidden=cards.length>0||dest.value!=='library';dest.disabled=cards.length>0;}
+ dest.onchange=syncDestination;
  const apply=button('确认导入',()=>{
   if(!selectedItems.size||busy)return;
+  if(cards.length){
+   try{
+    const pickedBooks=selectArchiveEntries(cards,selectedItems);
+    const existing=readCardArchives();
+    const added=pickedBooks.map((book,i)=>({...book,id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+i+'-'+Math.random().toString(36).slice(2)}));
+    if(!added.length)return;
+    writeCardArchives([...existing,...added]);savedArchive.refresh();savedArchive.panel.open=true;
+    const n=added.reduce((sum,b)=>sum+b.entries.length,0);
+    selectedItems.clear();itemList.querySelectorAll('input[type=checkbox]').forEach(x=>x.checked=false);
+    apply.disabled=true;apply.textContent='确认导入';info.textContent='已保存 '+n+' 项角色卡资料，可在下方展开查看。';say('success','已保存 '+n+' 项资料');
+   }catch{info.textContent='保存失败：本地资料库不可用或存储空间不足，原资料未覆盖。';}
+   return;
+  }
   const s=conf(),target=dest.value,picked=staged.filter((_,i)=>selectedItems.has(i));
   if(target==='library'){
    try{addImportedComponents(picked,'',groupPicker.value());}catch(e){info.textContent=e.message;return;}
@@ -277,23 +313,32 @@ function openImport(){
  apply.classList.add('st-esg-primary-action','at-import-confirm');
  apply.disabled=true;
  async function loadFiles(fileList){
-  const seq=++sequence,files=[...fileList];staged=[];selectedItems.clear();itemList.replaceChildren();dest.disabled=false;groupPicker.panel.hidden=dest.value!=='library';apply.disabled=true;previewBox.textContent='';
+  const seq=++sequence,files=[...fileList];staged=[];cards=[];selectedItems.clear();itemList.replaceChildren();if(dest.value==='cardArchive')dest.value='library';archiveOption.remove();syncDestination();apply.disabled=true;apply.textContent='确认导入';previewBox.textContent='';
   if(!files.length)return;
   selected.textContent=files.map(f=>f.name).join('、');
   if(files.length>30){info.textContent='一次最多选择 30 个文件';return;}
   info.textContent='正在读取 '+files.length+' 个文件…';
-  const errors=[],items=[];let totalChars=0;
+  const errors=[],items=[],loadedCards=[];let totalChars=0,totalEntries=0;
   for(const f of files){try{
    if(!/\.(json|txt)$/i.test(f.name))throw Error('仅支持 JSON / TXT');
    if(f.size>2*1024*1024)throw Error('单个文件不得超过 2 MB');
    const decoded=await readImportFile(f);
-   const archive=readCardArchive(decoded,f.name);if(archive)throw Error('此文件是角色卡内嵌世界书，不是可直接执行的小剧场模板；角色卡只读资料库入口已移除。');
+   const archive=readCardArchive(decoded,f.name);if(archive){const size=archive.entries.reduce((n,x)=>n+x.text.length,0);if(totalEntries+archive.entries.length>500||totalChars+size>1000000)throw Error('导入内容超过单次上限');totalEntries+=archive.entries.length;totalChars+=size;loadedCards.push(archive);continue;}
    const parsed=parseImport(decoded,f.name);
-   totalChars+=parsed.reduce((n,x)=>n+x.prompt.length,0);
-   if(items.length+parsed.length>500||totalChars>1000000)throw Error('导入内容超过单次上限');
+   const size=parsed.reduce((n,x)=>n+x.prompt.length,0);
+   if(totalEntries+parsed.length>500||totalChars+size>1000000)throw Error('导入内容超过单次上限');totalEntries+=parsed.length;totalChars+=size;
    items.push(...parsed.map(x=>({...x,source:f.name})));
   }catch(e){errors.push(f.name+'：'+e.message);}}
   if(seq!==sequence||!dlg.isConnected)return;
+  if(loadedCards.length&&items.length){info.textContent='请将角色卡与普通模板分开选择，避免混淆保存目标。';return;}
+  if(loadedCards.length){
+   cards=loadedCards;dest.append(archiveOption);dest.value='cardArchive';syncDestination();
+   const count=cards.reduce((n,b)=>n+b.entries.length,0),checks=[];
+   const update=()=>{info.textContent='已识别 '+count+' 个内嵌世界书条目 · 已选 '+selectedItems.size+' 项'+(errors.length?'；未能读取：\n'+errors.join('\n'):'');apply.disabled=!selectedItems.size;apply.textContent=selectedItems.size?'确认保存（'+selectedItems.size+'）':'确认保存';};
+   const tools=el('div','at-file-select-tools');tools.append(button('全选',()=>{checks.forEach((x,i)=>{x.checked=true;selectedItems.add(i);});update();}),button('取消全选',()=>{checks.forEach(x=>x.checked=false);selectedItems.clear();update();}));itemList.append(tools);
+   for(const book of cards){itemList.append(el('strong','at-file-group-name',book.name));for(const item of book.entries){const i=checks.length,check=el('input');check.type='checkbox';check.onchange=()=>{if(check.checked)selectedItems.add(i);else selectedItems.delete(i);update();};checks.push(check);itemList.append(importEntryRow(item,item.text,check));}}
+   update();return;
+  }
   staged=items;
   info.textContent='识别 '+items.length+' 项'+(errors.length?'；未能导入：\n'+errors.join('\n'):'');
   const updateSelection=()=>{const picked=items.filter((_,i)=>selectedItems.has(i));info.textContent='识别 '+items.length+' 项 · 已选 '+picked.length+' 项'+(errors.length?'；未能导入：\n'+errors.join('\n'):'');previewBox.textContent='';apply.disabled=!picked.length;};
@@ -308,7 +353,7 @@ function openImport(){
  picker.addEventListener('dragover',e=>{e.preventDefault();picker.classList.add('at-dragover');});
  picker.addEventListener('dragleave',()=>picker.classList.remove('at-dragover'));
  picker.addEventListener('drop',e=>{e.preventDefault();picker.classList.remove('at-dragover');loadFiles(e.dataTransfer?.files||[]);});
- body.append(button('从聊天补全预设 / 世界书导入小剧场',()=>{dlg.close();sourcePicker('library');}),picker,selected,targetLabel,groupPicker.panel,info,itemList,previewBox);
+ body.append(button('从聊天补全预设 / 世界书导入小剧场',()=>{dlg.close();sourcePicker('library');}),picker,selected,targetLabel,groupPicker.panel,info,itemList,previewBox,savedArchive.panel);
  const footer=el('div','at-import-footer');footer.append(apply);
  dlg.append(head,body,footer);
  document.body.append(input,dlg);

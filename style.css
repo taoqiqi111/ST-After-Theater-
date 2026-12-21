@@ -381,3 +381,5 @@
 
 /* Explicit group selection on the floating home panel. */
 #at-floating-root.at-ui .at-floating-controls{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important}#at-floating-root.at-ui .at-floating-controls .at-floor-select{grid-column:1/-1!important}#at-floating-root.at-ui .at-floating-controls :is(.at-group-select,.at-mode-select){width:100%!important;min-width:0!important;text-overflow:ellipsis!important}#at-import-dialog .at-import-group-picker[hidden]{display:none!important}
+
+#at-import-dialog.at-ui .at-import-group-picker[hidden]{display:none!important}#at-import-dialog .at-inline-archive,#at-import-dialog .at-inline-archive-book,#at-import-dialog .at-inline-archive-entry{min-width:0;border:1px solid var(--esg-border);border-radius:8px;padding:8px;background:var(--esg-bg-card);overflow-wrap:anywhere}#at-import-dialog .at-inline-archive-list{display:grid;gap:6px;margin-top:6px}#at-import-dialog .at-inline-archive-book>*:not(summary){margin-top:6px}#at-import-dialog .at-inline-archive summary{cursor:pointer;font-size:12px;line-height:1.6}#at-import-dialog .at-inline-archive:not([open])>.at-inline-archive-list{display:none!important}
