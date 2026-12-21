@@ -348,8 +348,19 @@ function readingFontSize(){const n=Number(conf().readingFontSize);return Math.ma
 function applyReadingFont(node){node.style.setProperty('--at-reading-font',readingFontSize()+'px');}
 function changeReadingFont(value){const n=Number(value);conf().readingFontSize=Math.max(10,Math.min(28,Number.isFinite(n)&&n>0?Math.round(n):14));document.querySelectorAll('.at-ui').forEach(applyReadingFont);document.querySelectorAll('[data-at-setting="readingFontSize"],.at-font-slider').forEach(x=>{x.value=String(readingFontSize());});document.querySelectorAll('.at-font-value').forEach(x=>{x.textContent=readingFontSize()+' px';});save();}
 function setStreamMode(value){if(busy)return;conf().stream=!!value;save();syncStreamMode();schedule();}
-function syncStreamMode(){const s=conf();document.querySelectorAll('.at-stream-choice').forEach(node=>{const selected=(node.dataset.stream==='true')===!!s.stream;node.classList.toggle('at-stream-selected',selected);node.setAttribute('aria-pressed',String(selected));node.disabled=busy||s.provider!=='external';});const setting=document.querySelector('[data-at-setting="stream"]');if(setting){setting.value=String(!!s.stream);setting.disabled=busy||s.provider!=='external';}document.querySelectorAll('.at-stream-hint').forEach(node=>{node.textContent=s.provider!=='external'?'酒馆原生 API：跟随酒馆设置':busy?'当前请求进行中，结束后可切换':s.stream?'边生成边显示正文':'生成结束后一次性显示正文';});}
-function streamControls(){const box=el('div','at-stream-controls'),row=el('div','at-stream-options');row.setAttribute('role','group');row.setAttribute('aria-label','独立 API 输出模式');for(const [value,label] of [[true,'流式输出'],[false,'非流式输出']]){const b=button(label,()=>setStreamMode(value));b.classList.add('at-stream-choice');b.dataset.stream=String(value);row.append(b);}box.append(el('span','at-stream-label','输出方式'),row,el('small','at-stream-hint'));return box;}
+function syncStreamMode(){
+ const s=conf(),external=s.provider==='external';
+ document.querySelectorAll('.at-stream-toggle').forEach(node=>{
+  node.textContent=external?(s.stream?'流式':'非流式'):'跟随酒馆';
+  node.disabled=busy||!external;
+  node.classList.toggle('at-stream-on',external&&!!s.stream);
+  node.setAttribute('aria-pressed',String(external&&!!s.stream));
+  node.setAttribute('aria-label',external?'当前'+(s.stream?'流式':'非流式')+'输出，点击切换':'输出方式跟随酒馆');
+  node.title=!external?'酒馆原生 API：跟随酒馆设置':busy?'当前请求进行中，结束后可切换':s.stream?'当前流式输出，点击切换非流式':'当前非流式输出，点击切换流式';
+ });
+ const setting=document.querySelector('[data-at-setting="stream"]');if(setting){setting.value=String(!!s.stream);setting.disabled=busy||!external;}
+}
+function streamToggle(){const b=button('流式',()=>{const s=conf();if(s.provider==='external'&&!busy)setStreamMode(!s.stream);});b.classList.add('at-stream-toggle');return b;}
 function fontControls(){const row=el('div','at-font-controls'),slider=el('input','at-font-slider'),value=el('span','at-font-value',readingFontSize()+' px');slider.type='range';slider.min='10';slider.max='28';slider.step='1';slider.value=String(readingFontSize());slider.setAttribute('aria-label','小剧场正文字号');slider.addEventListener('input',()=>changeReadingFont(slider.value));const minus=button('A−',()=>changeReadingFont(readingFontSize()-1)),plus=button('A+',()=>changeReadingFont(readingFontSize()+1));minus.setAttribute('aria-label','缩小正文');plus.setAttribute('aria-label','放大正文');row.append(minus,slider,value,plus,button('重置',()=>changeReadingFont(14)));const panel=el('details','at-font-fold at-font-corner'),summary=el('summary','at-font-summary');summary.title='字体调整';summary.setAttribute('aria-label','字体调整');summary.append(el('span','at-font-title','Aa'),el('span','at-font-value',readingFontSize()+' px'));panel.append(summary,row);return panel;}
 function applyUITheme(node){if(!node)return;node.classList.remove('at-theme-dark','at-theme-light','at-theme-tavern');const mode=conf().uiTheme;node.classList.add('at-theme-'+(['dark','light','tavern'].includes(mode)?mode:'tavern'));node.classList.add('at-ui');applyReadingFont(node);}
 function cycleUITheme(){const modes=['tavern','light','dark'];conf().uiTheme=modes[(modes.indexOf(conf().uiTheme)+1)%modes.length];save();document.querySelectorAll('.at-ui').forEach(applyUITheme);const input=document.querySelector('[data-at-setting="uiTheme"]');if(input)input.value=conf().uiTheme;}
@@ -467,13 +478,13 @@ function floatingUI(){
  root=el('div','at-floating-root');root.id='at-floating-root';applyUITheme(root);
  const ball=button('',()=>{if(document.getElementById('at-history-dialog')){closeHistory();return;}floatingOpen=!floatingOpen;placeFloating(root,ball,win);schedule();});ball.classList.add('at-floating-ball');ball.innerHTML=wandIcon+'<span class="at-ball-dot" aria-hidden="true"></span>';ball.setAttribute('aria-label','打开余韵小剧场');ball.setAttribute('aria-controls','at-floating-window');
  const win=el('section','at-floating-window');win.id='at-floating-window';win.setAttribute('role','dialog');win.setAttribute('aria-label','余韵小剧场');
- const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收纳',toggleBall),fontControls());tools.append(button('主题',cycleUITheme),button('历史',openHistory),button('日志',openDiagnostics),button('工作台',()=>workspace.open(followLatest?latest(ctx()):selectedFloor)),button('导入',openImport),button('收起',()=>{floatingOpen=false;schedule();}));head.append(titleRow,tools);
+ const head=el('div','at-floating-header'),titleRow=el('div','at-header-title'),tools=el('div','at-header-tools');const power=button('',()=>setPluginEnabled(!conf().enabled));power.classList.add('at-power-toggle');power.setAttribute('role','switch');power.setAttribute('aria-label','余韵插件总开关');titleRow.append(el('strong','','余韵 · 小剧场'),power,button('收纳',toggleBall),fontControls());tools.append(button('历史',openHistory),button('日志',openDiagnostics),streamToggle(),button('收起',()=>{floatingOpen=false;schedule();}));head.append(titleRow,tools);
  const controls=el('div','at-floating-controls');
  const floor=el('select','text_pole at-floor-select');floor.setAttribute('aria-label','选择聊天楼层');floor.onchange=()=>{followLatest=floor.value==='latest';selectedFloor=followLatest?null:Number(floor.value);schedule();};
  const mode=el('select','text_pole at-mode-select');mode.setAttribute('aria-label','演绎模式');syncModeSelect(mode,ctx(),conf());mode.onchange=()=>selectTheaterMode(mode.value);
  controls.append(floor,mode);
  const status=el('div','at-floating-status'),result=el('div','at-result'),actions=el('div','at-actions');
- const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,streamControls(),status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
+ const body=el('div','at-floating-body'),footer=el('footer','at-floating-footer'),primary=el('div','at-primary-actions');body.append(controls,status,result,actions);footer.append(primary);win.append(head,body,footer);root.append(ball,win);document.body.append(root);
  // Keep the workspace in the visual viewport, including mobile keyboard/rotation.
  let drag=null,suppressUntil=0;
  const layout=()=>{if(!drag)placeFloating(root,ball,win);};
